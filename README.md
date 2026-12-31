@@ -23,9 +23,9 @@ No account, no subscription, and nothing you type leaves your machine.
 
 | | Get it | Opening it the first time |
 | --- | --- | --- |
-| **macOS** 26 or later, Apple Silicon | [`Ultra-2.1.0-mac-arm64.dmg`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-mac-arm64.dmg) | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| **Windows** 10 or 11, 64-bit | [`Ultra-2.1.0-windows-x64-setup.exe`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-windows-x64-setup.exe) | If SmartScreen appears, choose **More info**, then **Run anyway**. |
-| **Linux** Ubuntu 24.04 or similar, 64-bit | [`.deb`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-linux-x64.deb) or [`.AppImage`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-linux-x64.AppImage) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you. |
+| **macOS** 26 or later, Apple Silicon | [**Mac download**](https://github.com/devartin/ultra/releases/latest) (`.dmg`) | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| **Windows** 10 or 11, 64-bit | [**Windows download**](https://github.com/devartin/ultra/releases/latest) (`.exe`) | If SmartScreen appears, choose **More info**, then **Run anyway**. |
+| **Linux** Ubuntu 24.04 or similar, 64-bit | [**Linux download**](https://github.com/devartin/ultra/releases/latest) (`.deb` or `.AppImage`) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you. |
 
 The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and the Windows and Linux files are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
 
