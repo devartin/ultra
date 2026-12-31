@@ -1,3 +1,4 @@
+import Neighbours from './Neighbours'
 import { mac, machine, folders } from './system'
 import React, { useState } from 'react'
 import {
@@ -81,6 +82,11 @@ function Storage() {
   )
 }
 
+function gain(speed) {
+  if (!speed?.boosted) return ''
+  const times = speed.boosted / speed.plain
+  return times > 1.08 ? times.toFixed(1) + '× faster with its speed file' : ''
+}
 function pace(jobs, model) {
   const speeds = jobs
     .filter((j) => j.model === model && j.speed)
@@ -95,6 +101,7 @@ function Installed() {
   const groups = Object.groupBy(library, (f) => f.repo)
   return (
     <>
+      <Neighbours />
       {library.length > 0 && <Storage />}
       <div className="row apart spaced">
         <span className="muted">{library.length} files</span>
@@ -145,7 +152,7 @@ function Installed() {
                 <span className="ellipsis flex1" title={f.path}>
                   {f.path}
                 </span>
-                <span className="sub">{pace(state.jobs, key(f))}</span>
+                <span className="sub">{gain(state.speeds?.[key(f)]) || pace(state.jobs, key(f))}</span>
                 <span className="amount">{bytes(f.size)}</span>
                 {opens(f, state.library) ? (
                   <button className="btn" onClick={() => go(...opens(f, state.library))}>

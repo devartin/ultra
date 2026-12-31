@@ -43,6 +43,11 @@ export const packs = [
   pack('gemma', 'chat', 'Gemma 4 E4B', 'Sees pictures and hears sound', [
     ['unsloth/gemma-4-E4B-it-GGUF', 'gemma-4-E4B-it-Q4_K_M.gguf', 4977171584],
     ['unsloth/gemma-4-E4B-it-GGUF', 'mmproj-F16.gguf', 990372672],
+    ['unsloth/gemma-4-E4B-it-GGUF', 'mtp-gemma-4-E4B-it.gguf', 98653248],
+  ]),
+  pack('omni', 'chat', 'LFM3 Omni 2B', 'Sees, hears and watches on almost any computer', [
+    ['ggml-org/LFM3-Omni-2B-GGUF', 'LFM3-Omni-2B-Q4_K_M.gguf', 1099630048],
+    ['ggml-org/LFM3-Omni-2B-GGUF', 'mmproj-LFM3-Omni-2B-Q8_0.gguf', 506842432],
   ]),
   recipe('zimage', 'Sharp, realistic pictures in eight steps', [
     'leejet/Z-Image-Turbo-GGUF',
@@ -157,3 +162,17 @@ export const reader = (library) => {
     .sort((a, b) => a.size - b.size)[0]
   return file ? key(file) : ''
 }
+
+const drafter = /(?:^|[-_./])(?:mtp|dflash\d?|dspark|eagle3|draft)(?=[-_.])/i
+export const quickener = (files, main) =>
+  files
+    .filter(
+      (f) =>
+        f.repo === main.repo &&
+        /\.gguf$/i.test(f.path) &&
+        drafter.test(f.path) &&
+        !isChat(f) &&
+        f.size > 1e7 &&
+        f.size < main.size * 0.35,
+    )
+    .sort((a, b) => /Q8_0/i.test(b.path) - /Q8_0/i.test(a.path) || a.size - b.size)[0]

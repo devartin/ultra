@@ -21,10 +21,12 @@ import {
   SlidersHorizontal,
   Square,
   AudioLines,
+  BookOpenText,
   RotateCcw,
 } from 'lucide-react'
 import guide from '../docs/4D.md?raw'
 import {
+  bytes,
   Modal,
   studio,
   Header,
@@ -58,6 +60,14 @@ import { Dictate } from './Listen'
 import { route } from '../backend/intent.mjs'
 import { key, isChat, isImage, isSong, reader, senses, speakers } from '../backend/catalog.mjs'
 import { familyOf, makers, sizesFor } from '../backend/recipes.mjs'
+import {
+  bestChat,
+  packKey,
+  painters as paintersIn,
+  painting as paintingFor,
+  starter,
+} from '../backend/auto.mjs'
+import { Fetching, Steps } from './Steps'
 import { aloud, hearing, hush, sample, seeing, voiceName, watching } from './attach'
 import { EngineButton } from './Manage'
 import { Result } from './Results'
@@ -317,14 +327,6 @@ function RoleEditor({ role, save, close }) {
   )
 }
 const powers = ({ see, hear }) => (see && hear ? ' (sees, hears)' : see ? ' (sees)' : hear ? ' (hears)' : '')
-function painting(file, memory) {
-  const family = familyOf(file)
-  if (family) {
-    const [width, height] = sizesFor(family, memory).Square
-    return { steps: family.steps, guidance: family.guidance, width, height }
-  }
-  return { steps: 16, ...(/xl|illustrious|pony|noob/i.test(file.path) ? { width: 1024, height: 1024 } : {}) }
-}
 const Threads = memo(function Threads({ list, thread, fresh }) {
   const { go } = useApp()
   return (
@@ -370,14 +372,16 @@ const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note,
           close={() => acts.current.revise(null)}
         />
       ) : (
-        <div className="said">
-          {j.mode === 'chat' && !active(j) && !waiting && (
-            <IconBtn label="Edit message" onClick={() => acts.current.revise(j.id)}>
-              <Pencil />
-            </IconBtn>
-          )}
-          <div className="bubble selectable">{j.asked || j.prompt}</div>
-        </div>
+        !j.drawn && (
+          <div className="said">
+            {j.mode === 'chat' && !active(j) && !waiting && (
+              <IconBtn label="Edit message" onClick={() => acts.current.revise(j.id)}>
+                <Pencil />
+              </IconBtn>
+            )}
+            <div className="bubble selectable">{j.asked || j.prompt}</div>
+          </div>
+        )
       )}
       {j.remembered && (
         <button className="kept" onClick={() => go('settings')}>
@@ -390,7 +394,12 @@ const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note,
         </div>
       ) : (
         <>
-          <span className="sub">{modelName(j.model)}</span>
+          {j.status === 'queued' && j.waits ? (
+            <Fetching job={j} line="Then Ultra answers." />
+          ) : (
+            <span className="sub">{modelName(j.model)}</span>
+          )}
+          <Steps list={j.steps} live={active(j)} />
           {j.thinking && (
             <details className="thinking selectable">
               <summary>
@@ -424,7 +433,11 @@ const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note,
           {j.insights?.length > 0 && <Tokens rows={j.insights} />}
           {!finished(j) ? (
             <>
-              {active(j) ? !j.text && <Wave text={note} /> : <Status job={j} />}
+              {active(j) ? (
+                !j.text && !j.waits && !(j.steps?.at(-1)?.state === 'running') && <Wave text={note} />
+              ) : (
+                <Status job={j} />
+              )}
               {!active(j) && last && (
                 <button className="btn" onClick={() => acts.current.again(j)}>
                   <RotateCcw />
@@ -499,14 +512,15 @@ function Chat() {
       '',
     ),
     [submitted, update] = useState('')
-  const model = models.some((f) => key(f) === pick)
-    ? pick
-    : key(models.find((f) => /Qwen/i.test(f.repo)) || models[0] || { repo: '', path: '' })
+  const memory = state.system.memory
+  const automatic = !models.some((f) => key(f) === pick)
+  const model = automatic ? bestChat(state.library, memory) : pick
   const [draft, set] = useKept('chat', opts.run ? '' : opts.initial, ''),
     [temperature, temp] = useState(saved.temperature ?? 0.7),
     [maxTokens, limit] = useState(saved.maxTokens ?? 1024),
     [system, instruct] = useState(saved.system || ''),
     [think, ponder] = useState(saved.think || false),
+    [handy, setHandy] = useState(saved.handy !== false),
     [docs, setDocs] = useKept(
       'chat.docs',
       opts.docs ?? (opts.fresh || opts.run ? [] : opts.thread ? null : undefined),
@@ -539,26 +553,30 @@ function Chat() {
     if (latest?.thread) select(latest.thread)
   }, [latest?.id])
   useEffect(
-    () => remember({ model, temperature, maxTokens, system, think }),
-    [model, temperature, maxTokens, system, think],
+    () => remember({ model: automatic ? '' : model, temperature, maxTokens, system, think, handy }),
+    [automatic, model, temperature, maxTokens, system, think, handy],
   )
   const conversations = useMemo(() => talks(state.jobs), [state.jobs])
   useEffect(() => {
     if (opts.run && opts.initial) send(opts.initial)
   }, [])
-  const painters = [...makers(state.library).map((m) => m.file), ...state.library.filter(isImage)]
+  const painters = paintersIn(state.library)
   const plan = useMemo(() => {
     const found = literal || pics.length || revising ? { mode: 'chat' } : route(draft)
-    return found.mode === 'image' && !painters.length ? { ...found, missing: true } : found
+    return found
   }, [draft, literal, pics.length, painters.length, revising])
-  const gel = plan.missing ? 'chat' : plan.mode
+  const gel = plan.mode
   useEffect(() => {
     if (!draft) answerInWords(false)
   }, [!draft])
   useEffect(() => {
     if (model && !waiting) call('prepare', { model })
   }, [model])
-  const can = senses(state.library, model)
+  const need = { see: pics.some((p) => p.kind !== 'sound'), hear: pics.some((p) => p.kind === 'sound') }
+  const able = bestChat(state.library, memory, need, model)
+  const can = senses(state.library, able)
+  const wanted = able ? null : packList(state).find((p) => p.id === starter('chat', memory, need))
+
   const film = pics.some((p) => p.kind === 'video')
   const defaults = film
     ? 'What happens in this video?'
@@ -575,12 +593,6 @@ function Chat() {
       try {
         const kind = /^(image|audio|video)\//.exec(file.type)?.[1]
         if (kind) {
-          if (kind === 'audio' ? !can.hear : !can.see)
-            throw new Error(
-              kind === 'audio'
-                ? 'This model can’t hear. Get an omni model in Models, or open the recording in Listen.'
-                : 'This model can’t see. Get an omni model in Models to share pictures and video.',
-            )
           setReading(file.name)
           const added = { id: crypto.randomUUID(), kind: kind === 'audio' ? 'sound' : kind, name: file.name }
           if (kind === 'image') {
@@ -588,7 +600,7 @@ function Chat() {
             Object.assign(added, { frames: [shot], url: shot.url })
           } else if (kind === 'audio') Object.assign(added, { frames: [], sound: await hearing(file) })
           else {
-            const seen = await watching(file, can.hear)
+            const seen = await watching(file, true)
             Object.assign(added, seen, { url: seen.frames[0].url })
           }
           setPics((list) =>
@@ -684,9 +696,10 @@ function Chat() {
     temperature,
     maxTokens,
     inspectTokens,
+    tools: handy,
   }
   async function deliver(text = draft || defaults) {
-    if (!text.trim() || reading || waiting || !models.length) return
+    if (!text.trim() || reading || waiting) return
     stick.current = true
     const last = jobs.findLast((j) => j.text)
     if (text === draft && ['video', '3d', 'voice'].includes(plan.mode)) {
@@ -705,10 +718,14 @@ function Chat() {
         asked: text,
         prompt: plan.subject,
         refers: plan.refers,
-        model: key(painters[0]),
+        model: painters.length ? key(painters[0]) : packKey(starter('image', memory)),
+        get: painters.length ? undefined : starter('image', memory),
         chatModel: model,
         thread,
-        ...painting(painters[0], state.system.memory),
+        ...paintingFor(
+          painters[0] || packList(state).find((p) => p.id === starter('image', memory)).files[0],
+          memory,
+        ),
       })
       if (id) {
         update(id)
@@ -721,8 +738,10 @@ function Chat() {
       prompt: text,
       documents: attached,
       images: pics.flatMap((p) => p.frames.map(({ name, data }) => ({ name, data }))).slice(0, 8),
-      sounds: pics.filter((p) => p.sound).map((p) => p.sound),
+      sounds: pics.filter((p) => p.sound && (p.kind === 'sound' || can.hear || wanted)).map((p) => p.sound),
       film,
+      model: able || packKey(wanted.id),
+      get: wanted?.id,
     })
     if (id) {
       update(id)
@@ -763,7 +782,12 @@ function Chat() {
           {role && jobs.length > 0 && <span className="badge">{role.name}</span>}
           <div className="row">
             {models.length > 0 && (
-              <select value={model} aria-label="Chat model" onChange={(e) => setModel(e.target.value)}>
+              <select
+                value={automatic ? '' : model}
+                aria-label="Chat model"
+                onChange={(e) => setModel(e.target.value)}
+              >
+                <option value="">Automatic, {modelName(able || model)}</option>
                 {models.map((f) => (
                   <option value={key(f)} key={key(f)}>
                     {labelled(key(f), models.map(key)) + powers(senses(state.library, key(f)))}
@@ -848,6 +872,13 @@ function Chat() {
                 <input type="checkbox" checked={think} onChange={(e) => ponder(e.target.checked)} />
                 Think before answering
               </label>
+              <label
+                className="row"
+                title="Calculates, reads data files, looks things up and makes pictures by itself"
+              >
+                <input type="checkbox" checked={handy} onChange={(e) => setHandy(e.target.checked)} />
+                Use tools when they help
+              </label>
               <label className="row" title="Shows how likely each word was">
                 <input type="checkbox" checked={inspectTokens} onChange={(e) => inspect(e.target.checked)} />
                 Inspect tokens
@@ -874,17 +905,14 @@ function Chat() {
             {!jobs.length ? (
               <div className="centerintro">
                 <h2>{studio('chat')[3]}</h2>
-                {models.length ? (
+                {
                   <>
                     <p>
                       {role
                         ? role.text
-                        : modelName(model) +
-                          ` answers from this ${machine}. ${
-                            can.see || can.hear
-                              ? 'Add documents, pictures' + (can.hear ? ', sound' : '') + ' or video'
-                              : 'Add documents'
-                          } with the paperclip, or choose a role.`}
+                        : models.length
+                          ? `Ask, or drop in documents, data, pictures, sound or video. Everything stays on this ${machine}.`
+                          : `Ask anything. Ultra gets ${wanted?.name} first, ${bytes(wanted?.bytes || 0)}, and then answers. After that it works offline.`}
                     </p>
                     <div className="chips" role="group" aria-label="Role">
                       {roles.map((a) => (
@@ -904,9 +932,7 @@ function Chat() {
                       </button>
                     </div>
                   </>
-                ) : (
-                  <Setup id="qwen" />
-                )}
+                }
               </div>
             ) : (
               <>
@@ -963,6 +989,21 @@ function Chat() {
             />
           </label>
 
+          <IconBtn
+            label={state.settings.web ? 'Stop looking things up' : 'Look things up on Wikipedia'}
+            aria-pressed={state.settings.web === true}
+            onClick={async () => {
+              const web = !state.settings.web
+              if ((await request('settings', { web })) === false) return
+              flash(
+                web
+                  ? 'Ultra now checks facts on Wikipedia. Only the search words leave this ' + machine + '.'
+                  : 'Ultra is back to answering from memory. Nothing leaves this ' + machine + '.',
+              )
+            }}
+          >
+            <BookOpenText />
+          </IconBtn>
           <div className="flex1">
             {(attached.length > 0 || pics.length > 0 || reading) && (
               <div className="attached">
@@ -1009,27 +1050,28 @@ function Chat() {
                 }
               }}
             />
+            {wanted && plan.mode === 'chat' && (draft || pics.length > 0) && (
+              <div className="plan">
+                <b>
+                  Gets {wanted.name} first, {bytes(wanted.bytes)}, then answers
+                </b>
+              </div>
+            )}
             {plan.mode !== 'chat' && (
               <div className="plan">
                 <b>
-                  {plan.missing
-                    ? 'Pictures need an image model'
-                    : {
-                        image: 'Makes a picture',
-                        video: 'Opens Video',
-                        '3d': 'Opens 3D',
-                        voice: 'Reads it aloud',
-                      }[plan.mode]}
+                  {
+                    {
+                      image: painters.length ? 'Makes a picture' : 'Gets a picture model, then makes it',
+                      video: 'Opens Video',
+                      '3d': 'Opens 3D',
+                      voice: 'Reads it aloud',
+                    }[plan.mode]
+                  }
                 </b>
-                {plan.missing ? (
-                  <button className="inline" onClick={() => go('image')}>
-                    Get one
-                  </button>
-                ) : (
-                  <button className="inline" onClick={() => answerInWords(true)}>
-                    Answer in words instead
-                  </button>
-                )}
+                <button className="inline" onClick={() => answerInWords(true)}>
+                  Answer in words instead
+                </button>
               </div>
             )}
           </div>
@@ -1047,7 +1089,7 @@ function Chat() {
               className="send"
               aria-label="Send message"
               onClick={() => send()}
-              disabled={!models.length || !(draft.trim() || defaults) || !!reading}
+              disabled={!(draft.trim() || defaults) || !!reading}
             >
               <ArrowUp key={latest?.id} className="launch" />
             </button>
@@ -1347,7 +1389,11 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
       .filter((m) => !isSong(m)),
     song: speakers(state.library).map(key).filter(isSong),
   }[preset]
-  const pack = packList(state).find((p) => p.id === ({ cutout: 'mesh', speech: 'kokoro' }[preset] || preset))
+  const pack = packList(state).find(
+    (p) =>
+      p.id ===
+      ({ cutout: 'mesh', speech: 'kokoro', sd: starter('image', state.system.memory) }[preset] || preset),
+  )
   const models =
     owned ||
     (large
@@ -1371,16 +1417,18 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
       : preset === 'video'
         ? models.find((s) => /svd|stable.video.diffusion/i.test(s))
         : models[0]
-  const model = models.includes(choice) ? choice : target || ''
+  const need = owned ? !models.length : large ? !target && !pack.ready : pack && !pack.ready
+  const gets = !!need && !!pack && !large && !external && pack.bytes <= state.system.disk
+  const model = models.includes(choice) ? choice : target || (gets ? packKey(pack.id) : '')
   const family = ['sd', 'wan22'].includes(preset)
-    ? familyOf(state.library.find((f) => key(f) === model) || { repo: '', path: '' })
+    ? familyOf(state.library.find((f) => key(f) === model) || pack?.files?.[0] || { repo: '', path: '' })
     : undefined
   const clones = speech && !/kokoro|soprano|tiny-voca/i.test(model)
   const matches = zonos || clones
-  const need = owned ? !models.length : large ? !target && !pack.ready : pack && !pack.ready
+
   const job = state.jobs.find((j) => j.id === id)
   const enabled =
-    !need &&
+    (!need || gets) &&
     (!source ? (custom && workflow) || prompt.trim() : input) &&
     (!family?.starts || input) &&
     (!matches || !input || authorized) &&
@@ -1391,7 +1439,7 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
 
   const working = state.jobs.some((j) => j.status === 'running' && j.mode !== 'setup')
   useEffect(() => {
-    if (!speech || !model || working) return
+    if (!speech || !models.includes(model) || working) return
     let live = true
     call('voices', { model }).then(
       (list) => live && setCast(list.map((name) => ({ name, label: voiceName(name) }))),
@@ -1487,6 +1535,7 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
       authorized,
       seed: seed === '' ? -1 : Number(seed) + n,
       workflow,
+      get: gets ? pack.id : undefined,
     })
   }
 
@@ -1705,13 +1754,15 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
           </button>
         ) : (
           <button className="btn primary big" disabled={!enabled} onClick={submit}>
-            {active(shown)
-              ? 'Add to queue'
-              : preset === 'cutout'
-                ? 'Remove background'
-                : preset === 'enlarge'
-                  ? 'Enlarge picture'
-                  : 'Generate ' + noun}
+            {gets
+              ? 'Get it and make this'
+              : active(shown)
+                ? 'Add to queue'
+                : preset === 'cutout'
+                  ? 'Remove background'
+                  : preset === 'enlarge'
+                    ? 'Enlarge picture'
+                    : 'Generate ' + noun}
           </button>
         )}
       </div>

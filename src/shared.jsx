@@ -71,6 +71,9 @@ export const finished = (j) =>
 
 export function progressNote(job, jobs) {
   if (job.status !== 'queued') return job.message
+  const carrier = job.waits && jobs.find((j) => j.id === job.waits)
+  if (carrier) return 'Getting ' + carrier.title + ' first'
+
   const lane = (j) => (j.mode === 'setup' ? j.lane || 'setup' : 'generation')
   const ahead = jobs.find((j) => j.status === 'running' && lane(j) === lane(job))
   return ahead ? 'Waiting for “' + ahead.title.slice(0, 48) + '” to finish' : job.message
@@ -123,7 +126,7 @@ export const launchOptions = (p) => ({
       ? 'speech'
       : undefined,
   model:
-    p.files?.length === 1 || ['gemma', 'zimage', 'flux2', 'wan22', 'kokoro', 'song'].includes(p.id)
+    p.files?.length === 1 || ['gemma', 'omni', 'zimage', 'flux2', 'wan22', 'kokoro', 'song'].includes(p.id)
       ? p.id === 'enlarge'
         ? undefined
         : key(p.files[0])

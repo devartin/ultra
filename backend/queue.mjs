@@ -93,8 +93,22 @@ export class Queue {
     return job.id
   }
 
+  blocked(job) {
+    return !!job.waits && this.jobs.some((j) => j.id === job.waits && active(j))
+  }
   run() {
     if (this.closed) return
+    for (const job of this.jobs) {
+      if (job.status !== 'queued' || !job.waits || this.blocked(job)) continue
+      if (this.jobs.find((j) => j.id === job.waits)?.status === 'done') continue
+      this.work.delete(job.id)
+      Object.assign(job, {
+        status: 'failed',
+        message: 'The download did not finish. Try again when you are ready.',
+        ended: Date.now(),
+      })
+      this.publish()
+    }
     for (const [lane, limit] of [
       ['generation', 1],
       ['setup', 1],
@@ -103,7 +117,7 @@ export class Queue {
       const same = (j) => (j.mode === 'setup' ? j.lane || 'setup' : 'generation') === lane
       let running = this.jobs.filter((j) => same(j) && j.status === 'running').length
       while (running++ < limit) {
-        const job = this.jobs.findLast((j) => same(j) && j.status === 'queued')
+        const job = this.jobs.findLast((j) => same(j) && j.status === 'queued' && !this.blocked(j))
         if (!job) break
         this.perform(job)
       }

@@ -31,6 +31,7 @@ import {
   when,
 } from './shared'
 import { Developing, Glider, Percent, Player, Reveal, Wave } from './motion'
+import { Fetching } from './Steps'
 const Mesh = lazy(() => import('./Mesh'))
 function Remove({ job }) {
   const { confirm, request } = useApp()
@@ -82,7 +83,12 @@ export function Result({ job, showPrompt = false, reusePrompt, change }) {
   return (
     <div className={'result stack ' + (job.preset === 'cutout' ? 'clear' : '')} data-gel={job.mode}>
       {showPrompt && <p className="selectable">{job.prompt || job.title}</p>}
-      {active(job) ? (
+      {active(job) && job.waits && job.status === 'queued' ? (
+        <div className="developing">
+          <Developing mode={job.mode} progress={0} width={job.width} height={job.height} />
+          <Fetching job={job} />
+        </div>
+      ) : active(job) ? (
         <div className="developing">
           <Developing
             mode={job.mode}

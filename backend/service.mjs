@@ -1,4 +1,7 @@
 import { constants } from 'node:fs'
+import { totalmem } from 'node:os'
+import { bestChat, packKey, painters, painting } from './auto.mjs'
+import { firstTool, kitFor, linksIn } from './tools.mjs'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import { statfs, writeFile, readFile, lstat, cp, mkdir, readdir, rename, rm } from 'node:fs/promises'
@@ -21,18 +24,21 @@ import {
   roomFor,
   say,
   stopSpeaking,
+  timeTrial,
+  useQuick,
   freeVoice,
   bulk,
   voicesOf,
 } from './native.mjs'
-import { filesKey } from './tasks.mjs'
+import { filesKey, fit } from './tasks.mjs'
 import { familyOf, partsOf } from './recipes.mjs'
 import { worthKeeping } from './intent.mjs'
 import { createMemory } from './memory.mjs'
 import { inspectListen, paragraphs, setupListen, stopListening, subtitles, transcribe } from './listen.mjs'
 import { speak, systemVoices } from './voices.mjs'
 import { createDocuments, excerpt } from './documents.mjs'
-import { packs, key, isChat, isSong, speakers } from './catalog.mjs'
+import { packs, key, isChat, isSong, quickener, senses, speakers } from './catalog.mjs'
+import { borrow, neighbours } from './neighbours.mjs'
 import { inspectZonos, runZonos, setupZonos } from './zonos.mjs'
 import { runComfy, inspectComfy } from './comfy.mjs'
 import { runTrellis, inspectTrellis } from './trellis.mjs'
@@ -136,6 +142,7 @@ function validate(d) {
   if (d.mode === 'chat') {
     out.inspectTokens = d.inspectTokens === true
     out.think = d.think === true
+    if (d.tools === false) out.tools = false
     if (d.compare === true) out.compare = true
     if (d.film === true) out.film = true
     if (d.assistant) out.assistant = String(d.assistant).slice(0, 60)
@@ -189,7 +196,7 @@ function attachment(input, voice) {
   return { name: 'input' + ext, data: Buffer.from(input.data) }
 }
 
-export function createService(root, notify) {
+export function createService(root, notify, { compute, memory: memorySize = totalmem() } = {}) {
   const queue = new Queue(root, notify)
   const hub = createHub(root)
   const documents = createDocuments(root)
@@ -207,6 +214,48 @@ export function createService(root, notify) {
       settings = { ...settings, ...JSON.parse(data) }
     })
     .catch(() => {})
+  const speedsFile = join(root, 'speeds.json')
+  let speeds = {}
+  const applySpeeds = async () => {
+    const library = await hub.list()
+    const faster = library.filter((f) => speeds[key(f)]?.boosted > speeds[key(f)]?.plain * 1.08)
+    useQuick(
+      Object.fromEntries(
+        faster.flatMap((f) => {
+          const draft = quickener(library, f)
+          return draft ? [[key(f), draft.absolutePath]] : []
+        }),
+      ),
+    )
+  }
+  readFile(speedsFile, 'utf8')
+    .then((data) => {
+      speeds = JSON.parse(data) || {}
+      return applySpeeds()
+    })
+    .catch(() => {})
+  let trial
+  async function tune() {
+    if (trial || queue.closed || sharing() || queue.jobs.some(active)) return
+    if (Date.now() - Math.max(0, ...queue.jobs.slice(0, 5).map((j) => j.ended || 0)) < 40_000) return
+    const library = await hub.list()
+    const next = library.find((f) => isChat(f) && !speeds[key(f)] && quickener(library, f))
+    if (!next || fit(next.size, memorySize) === 'heavy') return
+    trial = new AbortController()
+    try {
+      const { plain, boosted } = await timeTrial(next, quickener(library, next), trial.signal)
+      if (!(plain > 0)) return
+      speeds = { ...speeds, [key(next)]: { plain, boosted } }
+      await writeFile(speedsFile, JSON.stringify(speeds), { mode: 0o600 })
+      await applySpeeds()
+    } catch (error) {
+      if (!trial.signal.aborted) console.error('The speed test stopped: ' + error.message)
+    } finally {
+      trial = undefined
+    }
+  }
+  const tuning = setInterval(() => tune().catch(() => {}), 20_000)
+  tuning.unref()
   const savePrefs = async (next) => {
     await writeFile(prefsFile + '.tmp', JSON.stringify(next), { mode: 0o600 })
     await rename(prefsFile + '.tmp', prefsFile)
@@ -239,6 +288,7 @@ export function createService(root, notify) {
       engine: engineState,
       settings,
       facts: memory.list(),
+      speeds,
       api: sharing(),
       voices: await voices,
       hasToken: !!token,
@@ -443,13 +493,21 @@ export function createService(root, notify) {
     })
     return prompt
   }
+  async function inspectOne(id) {
+    if (id === 'mesh') return (await (await mesh()).inspectMesh(root)).ready
+    if (id === 'zonos') return (await inspectZonos(root)).ready
+    if (id === 'listen') return (await inspectListen(root)).ready
+    throw new Error('Unknown setup.')
+  }
   async function chatFile(model) {
     const library = await hub.list()
-    return library.find((f) => key(f) === model && isChat(f)) || library.find((f) => isChat(f))
+    const best = bestChat(library, memorySize, {}, model)
+    return library.find((f) => key(f) === best)
   }
   const busy = () => queue.jobs.some((j) => j.mode !== 'setup' && j.status === 'running')
   async function generate(d) {
     const opts = validate(d)
+    trial?.abort()
     const { mode, preset, prompt } = opts
     let input
     if (preset === '4d') {
@@ -464,6 +522,7 @@ export function createService(root, notify) {
     else input = attachment(d.input, mode === 'voice')
     if (mode === 'voice' && input && !d.authorized) throw new Error('Confirm permission to use this voice.')
     const inChat = mode === 'image' && preset === 'sd' && d.inChat === true
+    if (inChat && d.drawn === true) opts.drawn = true
     const thread =
       mode === 'chat' || inChat
         ? (d.replace && queue.jobs.find((j) => j.id === d.replace)?.thread) ||
@@ -528,6 +587,20 @@ export function createService(root, notify) {
     if (noises.length) opts.sounds = noises.map((_, i) => 'sound-' + (i + 1) + '.wav')
     if (pictures.length) opts.images = pictures.map((p, i) => 'picture-' + (i + 1) + extname(p.name))
     const title = (opts.asked || prompt).slice(0, 100) || basename(d.input?.name || input?.name || 'Untitled')
+    if (mode === 'chat' && !d.compare) {
+      const need = { see: pictures.length > 0, hear: noises.length > 0 && !opts.film }
+      opts.model = bestChat(await hub.list(), memorySize, need, opts.model) || opts.model
+    }
+    if (d.get) {
+      const found = packs.find((p) => p.id === d.get)
+      if (found && ['chat', 'image', 'video', 'voice'].includes(mode) && !opts.model)
+        opts.model = packKey(d.get)
+      const library = await hub.list()
+      const ready = found
+        ? found.files.every((f) => library.some((a) => key(a) === key(f) && a.size === f.size))
+        : await inspectOne(d.get)
+      if (!ready) opts.waits = await setup({ id: d.get })
+    }
     const id = randomUUID()
     const folder = join(root, 'outputs', id)
     if (pictures.length || noises.length) {
@@ -597,7 +670,8 @@ export function createService(root, notify) {
           .join('\n\n')
 
         const sounds = []
-        for (const { data } of noises) sounds.push(data.toString('base64'))
+        if (!opts.film || senses(args.library, opts.model).hear)
+          for (const { data } of noises) sounds.push(data.toString('base64'))
         if (opts.film) args.prompt = 'The pictures are frames from one video, in order.\n\n' + prompt
         const seen = earlier.findLast((j) => j.images?.length || j.sounds?.length)
         const messages = []
@@ -625,14 +699,92 @@ export function createService(root, notify) {
             documentRoom,
           )
         }
-        const text = await chat({ ...args, messages, insights, stats, passages, images, sounds })
+        const wanted = []
+        const painter = d.compare ? undefined : painters(args.library)[0]
+        const files = opts.documents ? await documents.texts(opts.documents.map((f) => f.id)) : {}
+        const useful = opts.tools !== false && !opts.inspectTokens && !d.compare && file?.size > 9e8
+        const kit = useful
+          ? kitFor({
+              compute,
+              web: settings.web === true,
+              links: linksIn(
+                messages.map((m) => (m.role === 'user' ? m.content : '')).join(' ') + ' ' + prompt,
+              ),
+              files,
+              paint: painter && ((words) => wanted.length < 3 && wanted.push(words)),
+            })
+          : {}
+        const links = linksIn(
+          messages.map((m) => (m.role === 'user' ? m.content : '')).join(' ') + ' ' + prompt,
+        )
+        const steps = []
+        const onCall = async (name, given) => {
+          const step = { tool: name, input: kit[name].show(given).slice(0, 4000), state: 'running' }
+          steps.push(step)
+          const tell = (message) =>
+            ctx.onProgress({ message, steps: steps.map((s) => ({ ...s })), moved: Date.now() })
+          tell(kit[name].doing)
+          try {
+            const {
+              text,
+              shown,
+              links: found,
+            } = await kit[name].run(given, { signal: ctx.signal, prompt, links })
+            Object.assign(step, { state: 'done', output: shown, ...(found ? { links: found } : {}) })
+            return text
+          } catch (error) {
+            ctx.signal.throwIfAborted()
+            Object.assign(step, { state: 'failed', output: error.message })
+            return (
+              'That did not work: ' +
+              error.message +
+              ' Fix it and call ' +
+              name +
+              ' again, or answer without it.'
+            )
+          } finally {
+            tell('Thinking…')
+          }
+        }
+        const today = new Date().toLocaleDateString('en-GB', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        })
+        args.system = ['Today is ' + today + '.', args.system].filter(Boolean).join('\n\n')
+        const text = await chat({
+          ...args,
+          messages,
+          insights,
+          stats,
+          passages,
+          images,
+          sounds,
+          kit,
+          onCall,
+          first: firstTool(prompt, kit, files),
+        })
         await writeFile(join(ctx.outputDir, 'response.md'), text)
         ctx.signal.throwIfAborted()
         const old = attempts().filter((j) => j.id !== id)
         if (old.length) await removeJobs(old.map((j) => j.id)).catch(() => {})
         const sources = passages.map((p) => ({ name: p.name, page: p.page, text: excerpt(p.text, prompt) }))
+        for (const words of wanted)
+          await generate({
+            mode: 'image',
+            preset: 'sd',
+            inChat: true,
+            drawn: true,
+            prompt: words,
+            model: key(painter),
+            chatModel: opts.model,
+            thread,
+            ...painting(painter, memorySize),
+          })
         return {
           text,
+          ...(steps.length ? { steps } : {}),
           insights,
           ...(sources.length ? { sources } : {}),
           speed: stats.speed,
@@ -740,6 +892,21 @@ export function createService(root, notify) {
     removeJobs: ({ ids }) => removeJobs(ids),
     addDocument: (file) => documents.add(file),
     addFact: ({ text }) => memory.add(text),
+    async neighbours() {
+      return (await neighbours(await hub.list())).map(({ app, repo, path, size, projector }) => ({
+        app,
+        repo,
+        path,
+        size,
+        projector,
+      }))
+    },
+    async borrow({ app }) {
+      const found = (await neighbours(await hub.list())).filter((f) => !app || f.app === app)
+      await borrow(root, found)
+      return found.length
+    },
+    tune: () => tune(),
     async voices({ model }) {
       if (busy()) return []
       const library = await hub.list()
@@ -870,8 +1037,9 @@ export function createService(root, notify) {
       await readPrefs
       const next = { ...settings }
       for (const name of Object.keys(next))
-        if (!['apiKey', 'quick'].includes(name) && data[name] != null) next[name] = port(data[name])
+        if (!['apiKey', 'quick', 'web'].includes(name) && data[name] != null) next[name] = port(data[name])
       if (typeof data.quick === 'boolean') next.quick = data.quick
+      if (typeof data.web === 'boolean') next.web = data.web
       if (data.token !== undefined) token = String(data.token).trim()
       await savePrefs(next)
       if (settings['4d'] !== next['4d']) workerToken = ''
@@ -899,6 +1067,8 @@ export function createService(root, notify) {
     output,
     settings: () => settings,
     close() {
+      clearInterval(tuning)
+      trial?.abort()
       queue.close()
       stopAll()
       stopListening()

@@ -1,5 +1,5 @@
 import { familyOf, lacking } from '../backend/recipes.mjs'
-import { isSong } from '../backend/catalog.mjs'
+import { isSong, quickener } from '../backend/catalog.mjs'
 import { machine } from './system'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, Download, ExternalLink, Lock, Search } from 'lucide-react'
@@ -111,12 +111,23 @@ function Repository({ id, path, back }) {
     .filter((v) => /mmproj/i.test(v.path))
     .sort((a, b) => /f16/i.test(b.path) - /f16/i.test(a.path) || a.size - b.size)[0]
   const pair = (v) => {
-    if (sight && ['chat', 'voice'].includes(v?.kind))
+    const swift =
+      v?.kind === 'chat' &&
+      quickener(
+        info.files.map((f) => ({ ...f, repo: id })),
+        { repo: id, size: v.size },
+      )
+    if ((sight || swift) && ['chat', 'voice'].includes(v?.kind))
       return {
         ...v,
-        paths: [...v.paths, ...sight.paths],
-        size: v.size + sight.size,
-        power: v.kind === 'chat' ? powers[info.task] || 'sees pictures' : '',
+        paths: [...v.paths, ...(sight?.paths || []), ...(swift ? [swift.path] : [])],
+        size: v.size + (sight?.size || 0) + (swift?.size || 0),
+        power:
+          v.kind === 'chat'
+            ? [sight && (powers[info.task] || 'sees pictures'), swift && 'with a speed file']
+                .filter(Boolean)
+                .join(', ')
+            : '',
       }
     const family = v?.family && familyOf({ repo: id, path: v.path })
     if (!family) return v

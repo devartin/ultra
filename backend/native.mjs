@@ -190,7 +190,7 @@ async function reasonFor(error, server, signal) {
   await Promise.race([server.runtime.done, delay(400, undefined, { ref: false })])
   return error
 }
-async function llama(file, { projector, port, token, cors, whole }, signal) {
+async function llama(file, { projector, port, token, cors, whole, draft }, signal) {
   const origin = 'http://127.0.0.1:' + port
   const runtime = launch(
     join(vendor, 'llama', exe('llama-server')),
@@ -200,6 +200,7 @@ async function llama(file, { projector, port, token, cors, whole }, signal) {
       ...['--host', '127.0.0.1', '--port', String(port), '--offline', '--no-webui'],
       ...['--alias', cors ? file.path.split('/').at(-1) : 'ultra', '--no-warmup'],
       ...(projector ? ['--mmproj', projector.absolutePath] : []),
+      ...(draft ? ['--model-draft', draft] : []),
       ...(cors ? ['--cors-origins', cors] : ['--sleep-idle-seconds', '900']),
     ],
     { env: { ...process.env, LLAMA_API_KEY: token } },
@@ -230,6 +231,39 @@ export async function share(file, port, token, signal) {
   const server = await llama(file, { port, token, cors: 'http://localhost,http://127.0.0.1' }, signal)
   shared = { ...server, model: key(file) }
 }
+let quick = {}
+export const useQuick = (files) => (quick = files)
+export const timeTrial = (file, draft, signal) =>
+  chatTurn(async () => {
+    await dropChat()
+    const pace = async (extra) => {
+      const token = randomBytes(32).toString('hex')
+      const server = await llama(file, { port: await privatePort(), token, draft: extra }, signal)
+      try {
+        const rates = []
+        for (const content of [
+          'Explain in one paragraph how a rainbow forms.',
+          'Write a short JavaScript function that reverses the words in a sentence, with an example.',
+        ]) {
+          const body = { messages: [{ role: 'user', content }], max_tokens: 110, temperature: 0.2 }
+          const data = await (
+            await post(server.origin + '/v1/chat/completions', { token, signal, body })
+          ).json()
+          rates.push(data.timings?.predicted_per_second || 0)
+        }
+        return rates.reduce((a, b) => a + b, 0) / rates.length
+      } finally {
+        server.runtime.stop()
+        await server.runtime.done.catch(() => {})
+      }
+    }
+    const plain = await pace()
+    const boosted = await pace(draft.absolutePath).catch(() => {
+      signal?.throwIfAborted()
+      return 0
+    })
+    return { plain, boosted }
+  })
 async function chatServer(file, projector, signal, onProgress) {
   const fits = (s) =>
     alive(s) && s.path === file.absolutePath && (!projector || s.projector === projector.absolutePath)
@@ -240,8 +274,20 @@ async function chatServer(file, projector, signal, onProgress) {
     signal?.throwIfAborted()
     if (!fits(warm)) {
       await dropChat()
-      const token = randomBytes(32).toString('hex')
-      warm = await llama(file, { projector, port: await privatePort(), token }, signal)
+      const start = async (draft) =>
+        llama(
+          file,
+          { projector, port: await privatePort(), token: randomBytes(32).toString('hex'), draft },
+          signal,
+        )
+      const draft = projector ? undefined : quick[key(file)]
+      warm = await (draft
+        ? start(draft).catch((error) => {
+            signal?.throwIfAborted()
+            console.error('The speed file was skipped: ' + error.message)
+            return start()
+          })
+        : start())
     }
     return hold(warm)
   })
@@ -334,7 +380,7 @@ export function compose({ messages, prompt, system, passages = [], images = [], 
 export const documentRoom = totalmem() >= 12e9 ? 9000 : 3500
 
 export async function readReply(body, { insights, onUpdate }) {
-  const reply = { text: '', thinking: '', speed: undefined }
+  const reply = { text: '', thinking: '', speed: undefined, calls: [] }
   let buffer = ''
   for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
     buffer += chunk
@@ -355,7 +401,13 @@ export async function readReply(body, { insights, onUpdate }) {
           })
         }
       if (data.timings?.predicted_per_second) reply.speed = data.timings.predicted_per_second
-      const { content, reasoning_content: reasoning } = choice?.delta || {}
+      const { content, reasoning_content: reasoning, tool_calls: calls } = choice?.delta || {}
+      for (const part of calls || []) {
+        const call = (reply.calls[part.index || 0] ||= { id: '', name: '', input: '' })
+        call.id += part.id || ''
+        call.name += part.function?.name || ''
+        call.input += part.function?.arguments || ''
+      }
       if (!content && !reasoning) continue
       reply.text += content || ''
       reply.thinking += reasoning || ''
@@ -375,6 +427,9 @@ export async function chat({
   passages = [],
   images = [],
   sounds = [],
+  kit = {},
+  onCall,
+  first,
 
   system,
   prompt,
@@ -403,37 +458,102 @@ export async function chat({
       images: projector && can.see ? m.images : undefined,
       sounds: projector && can.hear ? m.sounds : undefined,
     }))
-    let res
-    for (let room = roomFor(file, limit, system), attempt = 1; ; room /= 2, attempt++) {
-      res = await post(origin + '/v1/chat/completions', {
-        token,
+    const tools = Object.values(kit).map((tool) => tool.spec)
+    if (tools.length) {
+      server.caps ??= await fetch(origin + '/props', {
+        headers: { Authorization: 'Bearer ' + token },
         signal,
-        body: {
-          model: 'ultra',
-          messages: compose({ messages: past, prompt, system, passages, images, sounds, room }),
-          stream: true,
-          ...(inspectTokens ? { logprobs: true, top_logprobs: 4 } : {}),
-          temperature,
-          max_tokens: limit,
-          chat_template_kwargs: { enable_thinking: think },
-        },
       })
-      if (res.ok) break
-      const problem = (await res.json().catch(() => ({}))).error?.message || 'Could not start generation.'
-      if (!/context size|context length|exceeds.*context/i.test(problem)) throw new Error(problem)
-      if (attempt === 4)
-        throw new Error('This message is too long for this model. Shorten it, or choose a larger model.')
+        .then((r) => r.json())
+        .then((props) => props.chat_template_caps || {})
+        .catch(() => ({}))
+      if (!server.caps.supports_tool_calls) tools.length = 0
     }
-    const reply = await readReply(res.body, {
-      insights: inspectTokens ? insights : undefined,
-      onUpdate: ({ text, thinking }) =>
-        onProgress({ message: text ? 'Writing…' : 'Thinking…', text, ...(thinking ? { thinking } : {}) }),
-    })
-    Object.assign(stats, { speed: reply.speed, thinking: reply.thinking })
-    const { text } = reply
+    const extra = []
+    const said = { text: '', thinking: '' }
+    for (let round = 1; ; round++) {
+      const forced = first && round === 1 && tools.length ? [kit[first].spec] : undefined
+      const offered = forced || (tools.length && round <= 6 ? tools : undefined)
+      let res
+      for (
+        let room = roomFor(file, limit, system) - (offered ? 1800 : 0), attempt = 1;
+        ;
+        room /= 2, attempt++
+      ) {
+        const spent = extra.reduce((n, m) => n + bulk(m.content || '') + 200, 0)
+        res = await post(origin + '/v1/chat/completions', {
+          token,
+          signal,
+          body: {
+            model: 'ultra',
+            messages: [
+              ...compose({
+                messages: past,
+                prompt,
+                system,
+                passages,
+                images,
+                sounds,
+                room: Math.max(500, room - spent),
+              }),
+              ...extra,
+            ],
+            stream: true,
+            ...(offered ? { tools: offered } : {}),
+            ...(forced ? { tool_choice: { type: 'function', function: { name: first } } } : {}),
+            ...(inspectTokens ? { logprobs: true, top_logprobs: 4 } : {}),
+            temperature,
+            max_tokens: limit,
+            chat_template_kwargs: { enable_thinking: think },
+          },
+        })
+        if (res.ok) break
+        const problem = (await res.json().catch(() => ({}))).error?.message || 'Could not start generation.'
+        if (!/context size|context length|exceeds.*context/i.test(problem)) throw new Error(problem)
+        if (attempt === 4)
+          throw new Error('This message is too long for this model. Shorten it, or choose a larger model.')
+      }
+      const reply = await readReply(res.body, {
+        insights: inspectTokens ? insights : undefined,
+        onUpdate: ({ text, thinking }) =>
+          onProgress({
+            message: text ? 'Writing…' : 'Thinking…',
+            text: said.text + text,
+            ...(said.thinking + thinking ? { thinking: said.thinking + thinking } : {}),
+          }),
+      })
+      said.text += reply.text
+      said.thinking += reply.thinking
+      stats.speed = reply.speed
+      const calls = offered ? reply.calls.filter((call) => call?.name) : []
+      if (!calls.length) break
+      extra.push({
+        role: 'assistant',
+        content: reply.text,
+        tool_calls: calls.map((call, i) => ({
+          id: call.id || 'call-' + round + '-' + i,
+          type: 'function',
+          function: { name: call.name, arguments: call.input || '{}' },
+        })),
+      })
+      for (const [i, call] of calls.entries()) {
+        let input = {}
+        try {
+          input = JSON.parse(call.input || '{}')
+        } catch {}
+        const content = kit[call.name]
+          ? await onCall(call.name, input)
+          : 'There is no tool called ' + call.name + '. Answer without it.'
+        extra.push({ role: 'tool', tool_call_id: call.id || 'call-' + round + '-' + i, content })
+      }
+      if (said.text.trim()) said.text = said.text.trimEnd() + '\n\n'
+      onProgress({ message: 'Thinking…' })
+    }
+    stats.thinking = said.thinking
+    const { text } = said
     if (!text.trim())
       throw new Error(
-        reply.thinking
+        said.thinking
           ? 'The model used its whole reply to think. Raise the longest reply in chat settings, or turn thinking off.'
           : 'The model returned an empty response. Increase the response limit or try another chat model.',
       )

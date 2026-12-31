@@ -172,6 +172,7 @@ export default function Listen() {
       language,
       input: { name: file.name, ...(data ? { data } : {}) },
       path: data ? undefined : window.ultra.pathFor(file),
+      get: ready ? undefined : 'listen',
     })
     if (id) choose(id)
   }
@@ -198,14 +199,14 @@ export default function Listen() {
     }
   }
   useEffect(() => {
-    if (!ready || opts.started) return
+    if (opts.started) return
     opts.started = true
     if (opts.file) submit(opts.file)
     else if (opts.record) record()
   }, [])
   const drop = (e) => {
     e.preventDefault()
-    if (ready && e.dataTransfer.files[0]) submit(e.dataTransfer.files[0])
+    if (e.dataTransfer.files[0]) submit(e.dataTransfer.files[0])
   }
   return (
     <>

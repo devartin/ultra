@@ -1,3 +1,4 @@
+import Neighbours from './Neighbours'
 import { command, platform, machine, shortcut } from './system'
 import React, { useMemo, useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -35,15 +36,13 @@ import { Library, Queue, Result } from './Results'
 import { tasks } from '../backend/tasks.mjs'
 import { isChat, isImage } from '../backend/catalog.mjs'
 import { makers } from '../backend/recipes.mjs'
+import { starter } from '../backend/auto.mjs'
 import './style.css'
 
 document.documentElement.dataset.os = platform
 document.documentElement.style.colorScheme = localStorage.getItem('theme') || ''
 
-const engineFor = (mode, state) =>
-  state.system.memory >= 15e9 && larger[mode] ? larger[mode] : engines[mode]
-const larger = { chat: 'qwen3-4b', image: 'flux2' }
-const engines = { chat: 'qwen', image: 'sd', video: 'wan', '3d': 'mesh', voice: 'zonos', listen: 'listen' }
+const engineFor = (mode, state) => starter(mode, state.system.memory)
 const hints = {
   chat: 'Ask a question, or paste something to work on',
   image: 'Describe a scene, its light and its mood',
@@ -134,7 +133,7 @@ function Welcome() {
   )
 }
 function Home() {
-  const { go, state, download } = useApp()
+  const { go, state } = useApp()
   const [mode, choose] = useState(localStorage.getItem('mode') || 'chat'),
     [text, type] = useKept('home', undefined, '')
   const wash = useRef({ from: mode, x: 0 })
@@ -146,6 +145,7 @@ function Home() {
     (mode === 'chat' && state.library.some(isChat)) ||
     (mode === 'image' && state.library.some(isImage)) ||
     makers(state.library, mode).length > 0
+  const fits = ready || pack.bytes <= state.system.disk
   const recent = useMemo(() => creations(state.jobs).slice(0, 10), [state.jobs])
   const [starting] = useState(() => !state.library.length)
   const fresh = starting && !recent.length
@@ -196,7 +196,7 @@ function Home() {
   const enter = (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
     e.preventDefault()
-    if (ready && text.trim()) start()
+    if (text.trim() && fits) start()
   }
   return (
     <>
@@ -241,29 +241,19 @@ function Home() {
         <div className="row apart">
           <span className="sub">
             {ready
-              ? `Runs on this ${machine}. Nothing you type leaves it.`
-              : pack.name + ' is needed first. It downloads once and then works offline.'}
-            {!ready && (
-              <>
-                {' '}
-                <button
-                  className="inline"
-                  onClick={() =>
-                    go('hub', ['chat', 'image'].includes(mode) ? { task: mode } : { tab: 'Recommended' })
-                  }
-                >
-                  Choose a different model
-                </button>
-              </>
-            )}
+              ? state.settings.web
+                ? `Runs on this ${machine}. Only Wikipedia searches leave it.`
+                : `Runs on this ${machine}. Nothing you type leaves it.`
+              : !fits
+                ? `This needs ${bytes(pack.bytes)} of free space. This ${machine} has ${bytes(state.system.disk)}.`
+                : job
+                  ? pack.name +
+                    ' is on its way, ' +
+                    Math.floor(job.progress * 100) +
+                    '%. Go ahead, yours is next.'
+                  : `Ultra gets ${pack.name} first, ${bytes(pack.bytes)}, just this once.`}
           </span>
-          {!ready ? (
-            <button className="btn primary big" onClick={() => (job ? go('queue') : download(pack))}>
-              {job
-                ? 'Downloading, ' + Math.floor(job.progress * 100) + '%'
-                : 'Get ' + pack.name + ', ' + bytes(pack.bytes)}
-            </button>
-          ) : mode === 'listen' ? (
+          {mode === 'listen' ? (
             <div className="row">
               <label className="btn big pickfile">
                 Choose a recording
@@ -287,7 +277,7 @@ function Home() {
               />
             </label>
           ) : (
-            <button className="btn primary big" disabled={!text.trim()} onClick={() => start()}>
+            <button className="btn primary big" disabled={!text.trim() || !fits} onClick={() => start()}>
               {
                 { chat: 'Ask', image: 'Generate image', video: 'Generate video', voice: 'Generate speech' }[
                   mode
@@ -297,6 +287,7 @@ function Home() {
           )}
         </div>
       </section>
+      {fresh && <Neighbours />}
       {fresh && <Welcome />}
       {recent.length > 0 && (
         <>

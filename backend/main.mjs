@@ -20,6 +20,7 @@ import { copyFile, mkdir, lstat } from 'node:fs/promises'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createService, port } from './service.mjs'
+import { compute } from './sealed.mjs'
 import { projects, github, videoUrl } from './projects.mjs'
 import { key } from './catalog.mjs'
 import { mac, windows } from './platform.mjs'
@@ -84,14 +85,18 @@ async function start() {
           .show()
     watching = new Set(busy.map((j) => j.id))
   }
-  const service = createService(root, (jobs, changed) => {
-    if (!win || win.isDestroyed()) return
-    win.webContents.send('jobs', jobs, changed)
-    if (quick && !quick.isDestroyed()) quick.webContents.send('jobs', jobs, changed)
+  const service = createService(
+    root,
+    (jobs, changed) => {
+      if (!win || win.isDestroyed()) return
+      win.webContents.send('jobs', jobs, changed)
+      if (quick && !quick.isDestroyed()) quick.webContents.send('jobs', jobs, changed)
 
-    if (changed) track(jobs)
-    else if (jobs[0].progress) win.setProgressBar(jobs[0].progress)
-  })
+      if (changed) track(jobs)
+      else if (jobs[0].progress) win.setProgressBar(jobs[0].progress)
+    },
+    { compute },
+  )
   protocol.handle('ultra-media', async (request) => {
     try {
       const uri = new URL(request.url)
@@ -255,6 +260,11 @@ async function start() {
       await mkdir(dir, { recursive: true })
       await copyFile(file, join(dir, name), 1)
       return true
+    },
+    async read({ url }) {
+      const link = new URL(String(url))
+      if (link.protocol !== 'https:' && link.protocol !== 'http:') throw new Error('That is not a web page.')
+      await shell.openExternal(link.href)
     },
     async update() {
       const response = await fetch('https://api.github.com/repos/devartin/ultra/releases/latest', {

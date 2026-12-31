@@ -148,7 +148,7 @@ test('replies keep reasoning apart from the answer, even when chunks split a lin
   })
   const seen = []
   const reply = await readReply(body, { onUpdate: (r) => seen.push({ ...r }) })
-  assert.deepEqual(reply, { text: 'Yes', thinking: 'Hmm. ', speed: 42 })
+  assert.deepEqual(reply, { text: 'Yes', thinking: 'Hmm. ', speed: 42, calls: [] })
   assert.deepEqual([seen[0].text, seen[0].thinking], ['', 'Hmm. '])
 })
 test('engine failures explain what to do', () => {

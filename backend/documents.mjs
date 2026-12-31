@@ -160,7 +160,8 @@ export function createDocuments(root, native = mac) {
           'No text found. If this is a scan, it needs text recognition before Ultra can read it.',
         )
       const info = { id, name: String(name).slice(0, 200), pages: ext === '.pdf' ? pages.length : 0 }
-      await writeFile(file(id), JSON.stringify({ ...info, chunks }), { mode: 0o600 })
+      const text = pages.join('\n\n').slice(0, 4e6)
+      await writeFile(file(id), JSON.stringify({ ...info, chunks, text }), { mode: 0o600 })
       return info
     },
     async search(ids, question, room) {
@@ -170,6 +171,14 @@ export function createDocuments(root, native = mac) {
         all.push(...chunks.map((c) => ({ text: c.text, name, page: pages ? c.page : 0 })))
       }
       return find(all, question, room)
+    },
+    async texts(ids) {
+      const all = {}
+      for (const id of ids) {
+        const { name, text, chunks } = await read(id)
+        all[name] = text ?? chunks.map((c) => c.text).join('\n')
+      }
+      return all
     },
     remove: (id) => unlink(file(id)).catch(() => {}),
     async prune(used) {
