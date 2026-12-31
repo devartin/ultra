@@ -37,9 +37,11 @@ export function Glider({ target, watch }) {
     const frame = requestAnimationFrame(() => el.classList.add('ready'))
     const observer = new ResizeObserver(place)
     observer.observe(box)
+    box.addEventListener('animationend', place)
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
+      box.removeEventListener('animationend', place)
     }
   }, [target, watch])
   return <b className="glider" ref={ref} aria-hidden="true" />
