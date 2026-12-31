@@ -64,7 +64,7 @@ export const looks = [
   [
     'poster',
     'Poster',
-    'A minimal vintage travel poster with flat shapes, a few muted colours and strong composition',
+    'A minimal vintage travel poster with flat shapes, a few muted colours, strong composition and no lettering',
   ],
 ].map(([id, name, words]) => ({ id, name, words }))
 export const withLook = (prompt, id) => {

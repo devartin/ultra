@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, writeFile } from
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { readTable, tablesIn } from '../backend/tables.mjs'
-import { firstTool, kitFor, linksIn, publicAddress, readPage } from '../backend/tools.mjs'
+import { asksPicture, firstTool, kitFor, linksIn, publicAddress, readPage } from '../backend/tools.mjs'
 import { bestChat, packKey, painting, starter } from '../backend/auto.mjs'
 import { packs, quickener } from '../backend/catalog.mjs'
 import { Queue } from '../backend/queue.mjs'
@@ -48,6 +48,21 @@ test('the right tool comes first', () => {
   assert.equal(firstTool('What is the total for Boots?', kit, files), 'run_code')
   assert.equal(firstTool('Who is mentioned in this file?', kit, files), undefined)
   assert.ok(!kitFor({ compute: () => {} }).look_up, 'nothing online is offered unless it is switched on')
+})
+test('a picture asked for along the way is noticed', () => {
+  for (const text of [
+    'Write a short story about a cat, and make a picture of it for me',
+    'Explain photosynthesis with a drawing',
+    'Write a poem about rain then illustrate it',
+    'Tell me about owls and show me a picture',
+  ])
+    assert.ok(asksPicture(text), text)
+  for (const text of [
+    'Write a caption to go with this picture',
+    'Write a story about a painter and a cat',
+    'What do you see, and what is odd about that image?',
+  ])
+    assert.ok(!asksPicture(text), text)
 })
 test('code results are handed back plainly, with the data already loaded', async () => {
   let given

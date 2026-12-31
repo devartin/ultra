@@ -491,6 +491,11 @@ const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note,
               >
                 <Trash2 />
               </IconBtn>
+              {last && j.checkable && (
+                <button className="inline check" onClick={() => acts.current.again(j, { web: true })}>
+                  <BookOpenText /> Check this on Wikipedia
+                </button>
+              )}
               {j.status === 'cancelled' ? (
                 <span className="sub push">Stopped early</span>
               ) : (
@@ -677,11 +682,11 @@ function Chat() {
       sending.current = false
     }
   }
-  const again = (job) =>
+  const again = (job, more) =>
     once(async () => {
       if (waiting || !models.length) return
       stick.current = true
-      const id = await request('generate', { ...options, prompt: job.prompt, replace: job.id })
+      const id = await request('generate', { ...options, ...more, prompt: job.prompt, replace: job.id })
       if (id) update(id)
     })
   const resend = (job, text) => once(() => branch(job, text))

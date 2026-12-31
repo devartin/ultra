@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Square } from 'lucide-react'
 import { active, call, finished, key } from './shared'
 import { Reply } from './Studio'
+import { Steps } from './Steps'
 import { Wave } from './motion'
 import { isChat } from '../backend/catalog.mjs'
 import { route } from '../backend/intent.mjs'
@@ -99,7 +100,10 @@ export default function Quick() {
         <div className="answer">
           {problem && <p className="error">{problem}</p>}
           {job && <b className="ellipsis">{job.prompt}</b>}
-          {job && !job.text && active(job) && <Wave text={(job.message || 'Thinking').replace('…', '')} />}
+          {job && <Steps key={job.id + 'steps'} list={job.steps} live={active(job)} />}
+          {job && !job.text && active(job) && job.steps?.at(-1)?.state !== 'running' && (
+            <Wave text={(job.message || 'Thinking').replace('…', '')} />
+          )}
           {job?.text && (
             <div className="prose selectable">
               <Reply key={job.id} text={job.text} live={active(job)} />

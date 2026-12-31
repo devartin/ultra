@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { totalmem } from 'node:os'
 import { bestChat, packKey, painters, painting } from './auto.mjs'
 import { looks, withLook } from './looks.mjs'
-import { firstTool, kitFor, linksIn } from './tools.mjs'
+import { asksPicture, firstTool, kitFor, linksIn } from './tools.mjs'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import { statfs, writeFile, readFile, lstat, cp, mkdir, readdir, rename, rm } from 'node:fs/promises'
@@ -151,6 +151,7 @@ function validate(d) {
     out.inspectTokens = d.inspectTokens === true
     out.think = d.think === true
     if (d.tools === false) out.tools = false
+    if (d.web === true) out.web = true
     if (d.compare === true) out.compare = true
     if (d.film === true) out.film = true
     if (d.assistant) out.assistant = String(d.assistant).slice(0, 60)
@@ -714,7 +715,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
         const kit = useful
           ? kitFor({
               compute,
-              web: settings.web === true,
+              web: settings.web === true || opts.web === true,
               links: linksIn(
                 messages.map((m) => (m.role === 'user' ? m.content : '')).join(' ') + ' ' + prompt,
               ),
@@ -773,6 +774,20 @@ export function createService(root, notify, { compute, memory: memorySize = tota
           onCall,
           first: firstTool(prompt, kit, files),
         })
+        if (painter && useful && !wanted.length && asksPicture(prompt)) {
+          ctx.onProgress({ message: 'Picturing it…' })
+          const words = await describe(
+            file,
+            [{ prompt, text }],
+            'Make one picture that goes with this.',
+            ctx,
+          ).catch(() => '')
+          ctx.signal.throwIfAborted()
+          if (words) {
+            wanted.push(words)
+            steps.push({ tool: 'make_picture', input: words, state: 'done', output: 'On its way' })
+          }
+        }
         await writeFile(join(ctx.outputDir, 'response.md'), text)
         ctx.signal.throwIfAborted()
         const old = attempts().filter((j) => j.id !== id)
@@ -793,6 +808,9 @@ export function createService(root, notify, { compute, memory: memorySize = tota
         return {
           text,
           ...(steps.length ? { steps } : {}),
+          ...(useful && !kit.look_up && firstTool(prompt, { look_up: true }, files)
+            ? { checkable: true }
+            : {}),
           insights,
           ...(sources.length ? { sources } : {}),
           speed: stats.speed,

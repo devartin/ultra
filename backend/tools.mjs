@@ -140,6 +140,11 @@ export function firstTool(prompt, kit, files = {}) {
   return kit.look_up && fact ? 'look_up' : undefined
 }
 
+export const asksPicture = (prompt) =>
+  /\b(?:and|then|also|plus|with)\b.{0,30}\b(?:draw|paint|illustrate|(?:make|create|generate|add|include|give me|show me)?\s*(?:it|me|us|them)?\s*(?:an?|the|some|one)\s+(?:\w+\s+){0,2}(?:picture|image|drawing|illustration|painting))\b/i.test(
+    prompt,
+  ) && !/\b(?:this|that|my|the attached) (?:picture|image|drawing|photo)\b/i.test(prompt)
+
 export function kitFor({ compute, web, links = [], files = {}, paint }) {
   const kit = {}
   const tables = tablesIn(files)

@@ -3658,7 +3658,7 @@ details[open] > summary > .turn {
   transition: clip-path 0.55s cubic-bezier(0.22, 0.9, 0.3, 1);
 }
 .idea:is(:hover, :focus-visible)::before {
-  clip-path: circle(105% at 31px 50%);
+  clip-path: circle(175% at 31px 50%);
 }
 .idea svg {
   width: 19px;
@@ -3811,4 +3811,14 @@ details[open] > summary > .turn {
   0% {
     transform: translateX(-7px);
   }
+}
+
+.check {
+  gap: 6px;
+  margin-left: 6px;
+  animation: rise 0.7s 0.5s var(--settle) backwards;
+}
+.check svg {
+  width: 15px;
+  height: 15px;
 }

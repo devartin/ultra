@@ -167,7 +167,7 @@ function Home() {
   useEffect(() => {
     const chat = state.library.find(isChat)
     if (mode === 'chat' && chat)
-      call('prepare', { model: JSON.parse(localStorage.getItem('chat') || '{}').model || key(chat) })
+      call('prepare', { model: JSON.parse(localStorage.getItem('chat') || '{}').model || '' })
   }, [mode])
   const choice = (id) => {
     pinned.current = !!text
@@ -661,7 +661,7 @@ const quick = location.hash === '#quick'
 if (quick) document.documentElement.classList.add('floating')
 createRoot(document.getElementById('root')).render(
   quick ? (
-    <ctx.Provider value={{ flash() {} }}>
+    <ctx.Provider value={{ flash() {}, request: (name, data) => call(name, data).catch(() => false) }}>
       <Quick />
     </ctx.Provider>
   ) : (

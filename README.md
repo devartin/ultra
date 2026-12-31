@@ -109,7 +109,9 @@ Already use LM Studio, Ollama, Jan or Hugging Face? Ultra finds those models and
 
 ### Looks, in one tap
 
-Watercolour, clay, comic, film, pixel art and ten more, each shown on a small picture so you know what you will get. They work with every picture model. If you have your own LoRA style files, add those too.
+<img src="docs/media/looks.webp" width="960" alt="The same fox drawn fifteen ways: photo, film, noir, watercolour, oil, ink, comic, anime, clay, pixel art, 3D, isometric, paper cut, sticker and poster">
+
+One sentence, fifteen looks. Each was drawn by FLUX.2, the picture model Ultra gets for you. They work with every picture model, and in Video too. If you have your own LoRA style files, add those too.
 
 ### Works with the newest models
 
