@@ -107,7 +107,8 @@ function validate(d) {
     out.guidance ??= video ? 5 : 7
     out.frames ??= 17
     out.fps ??= 8
-    if (out.frames > 81 || (out.frames - 1) % 4 !== 0 || out.frames < 5)
+    if (d.preset === 'wan22') number(out.frames, 5, 241, 'Frames')
+    else if (out.frames > 81 || (out.frames - 1) % 4 !== 0 || out.frames < 5)
       throw new Error(
         'Choose a video frame count of 5, 9, 13, 17 or another multiple of four plus one up to 81.',
       )
@@ -338,7 +339,12 @@ export function createService(root, notify) {
               if (!entry) throw new Error(basename(path) + ' is no longer in this repository.')
               return { repo, path, size: entry.size, entry }
             })
-            if (family) wanted.push(...partsOf(family).map(({ repo, path, size }) => ({ repo, path, size })))
+            if (family)
+              for (const part of partsOf(family, { repo, path: paths[0] })) {
+                const size = part.size || entries.find((f) => f.path === part.path)?.size
+                if (!size) throw new Error('This repository is missing ' + basename(part.path) + '.')
+                wanted.push({ repo: part.repo, path: part.path, size })
+              }
           }
           await downloadFiles(ctx, wanted)
         }

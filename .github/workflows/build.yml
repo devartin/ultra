@@ -51,6 +51,7 @@ jobs:
       - run: npm ci
       - run: npm run vendor
       - run: npm run build
+      - run: node node_modules/electron/install.js
       - name: Run the newest models on Linux
         if: runner.os == 'Linux'
         run: |

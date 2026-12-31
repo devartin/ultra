@@ -16,8 +16,350 @@ export const companions = {
   qwenvae: ['Comfy-Org/Qwen-Image-2.1', 'vae/qwen_image_2.1_vae_bf16.safetensors', 675509688],
   wan21vae: [wan, 'split_files/vae/wan_2.1_vae.safetensors', 253815318],
   wan22vae: ['Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/vae/wan2.2_vae.safetensors', 1409400960],
+  qwen38: ['Qwen/Qwen3-8B-GGUF', 'Qwen3-8B-Q4_K_M.gguf', 5027783488],
+  qwen35: ['unsloth/Qwen3.5-9B-GGUF', 'Qwen3.5-9B-Q4_K_M.gguf', 5680522464],
+  qwen25vl: ['unsloth/Qwen2.5-VL-7B-Instruct-GGUF', 'Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf', 4683072384],
+  qwen25eyes: ['unsloth/Qwen2.5-VL-7B-Instruct-GGUF', 'mmproj-F16.gguf', 1354163040],
+  qwen3vl8eyes: ['Qwen/Qwen3-VL-8B-Instruct-GGUF', 'mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf', 752289728],
+  mistral: [
+    'unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF',
+    'Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf',
+    14333922848,
+  ],
+  gemma3: ['unsloth/gemma-3-12b-it-qat-GGUF', 'gemma-3-12b-it-qat-Q4_K_M.gguf', 7300778368],
+  h3words: ['leejet/MiniMax-H3-GGUF', 'qwen3vl_32b_minimax_h3-Q4_K_M.gguf', 18218065024],
+  mosswords: ['OpenMOSS-Team/MOSS-Image-Base', 'tokenizer/tokenizer.json', 19989325],
+  qwen1vae: ['Comfy-Org/Qwen-Image_ComfyUI', 'split_files/vae/qwen_image_vae.safetensors', 253806246],
+  h3image: ['Comfy-Org/MiniMax-H3-Image', 'vae/minimax_h3_image_vae_fp16.safetensors', 1168505312],
+  h3video: ['Comfy-Org/MiniMax-H3', 'vae/minimax_h3_video_vae_fp16.safetensors', 5207808496],
+  h3audio: ['Comfy-Org/MiniMax-H3', 'vae/minimax_h3_audio_vae_fp32.safetensors', 605254808],
+  clipvision: [
+    'Comfy-Org/Wan_2.1_ComfyUI_repackaged',
+    'split_files/clip_vision/clip_vision_h.safetensors',
+    1264219396,
+  ],
+  ltx23words: [
+    'unsloth/LTX-2.3-GGUF',
+    'text_encoders/ltx-2.3-22b-distilled_embeddings_connectors.safetensors',
+    2312144712,
+  ],
+  ltx23wordsdev: [
+    'unsloth/LTX-2.3-GGUF',
+    'text_encoders/ltx-2.3-22b-dev_embeddings_connectors.safetensors',
+    2312144712,
+  ],
+  ltx23vae: ['unsloth/LTX-2.3-GGUF', 'vae/ltx-2.3-22b-distilled_video_vae.safetensors', 1452256522],
+  ltx23audio: ['unsloth/LTX-2.3-GGUF', 'vae/ltx-2.3-22b-distilled_audio_vae.safetensors', 364853140],
+  ltx23vaedev: ['unsloth/LTX-2.3-GGUF', 'vae/ltx-2.3-22b-dev_video_vae.safetensors', 1452256522],
+  ltx23audiodev: ['unsloth/LTX-2.3-GGUF', 'vae/ltx-2.3-22b-dev_audio_vae.safetensors', 364853140],
+  ltx25gemma: [
+    'unsloth/LTX-2.5-GGUF',
+    'text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors',
+    26263858182,
+  ],
+  ltx25vae: ['unsloth/LTX-2.5-GGUF', 'vae/ltx-2.5-video-vae-conv-bf16.safetensors', 1452269922],
+  ltx25audio: ['unsloth/LTX-2.5-GGUF', 'vae/ltx-2.5-audio-vae-bf16.safetensors', 364866540],
 }
 export const families = [
+  {
+    id: 'flux2ninebase',
+    name: 'FLUX.2 klein base 9B',
+    mode: 'image',
+    match: /flux[-_. ]?2[-_. ]?klein[-_. ]?base[-_. ]?9b/i,
+    needs: { '--vae': 'flux2vae', '--llm': 'qwen38' },
+    steps: 20,
+    guidance: 4,
+    edits: true,
+  },
+  {
+    id: 'flux2nine',
+    name: 'FLUX.2 klein 9B',
+    mode: 'image',
+    match: /flux[-_. ]?2[-_. ]?klein[-_. ]?9b(?!.*kv)/i,
+    needs: { '--vae': 'flux2vae', '--llm': 'qwen38' },
+    steps: 4,
+    guidance: 1,
+    edits: true,
+    args: ['--sampling-method', 'euler'],
+  },
+  {
+    id: 'flux2dev',
+    name: 'FLUX.2 dev',
+    mode: 'image',
+    match: /flux[-_. ]?2[-_. ]?dev/i,
+    needs: { '--vae': 'flux2vae', '--llm': 'mistral' },
+    steps: 20,
+    guidance: 1,
+    edits: true,
+    large: true,
+    args: ['--sampling-method', 'euler'],
+  },
+  {
+    id: 'kontext',
+    name: 'FLUX.1 Kontext',
+    mode: 'image',
+    match: /flux[-_. ]?1?[-_. ]?kontext/i,
+    needs: { '--vae': 'flux1vae', '--clip_l': 'clip', '--t5xxl': 't5' },
+    steps: 20,
+    guidance: 1,
+    edits: true,
+    args: ['--sampling-method', 'euler'],
+  },
+  {
+    id: 'chroma',
+    name: 'Chroma',
+    mode: 'image',
+    match: /chroma(?!.*radiance)/i,
+    needs: { '--vae': 'flux1vae', '--t5xxl': 't5' },
+    steps: 20,
+    guidance: 4,
+    args: ['--sampling-method', 'euler', '--model-args', 'chroma_use_dit_mask=false'],
+  },
+  {
+    id: 'qwenturbo',
+    name: 'Qwen-Image 2.1 Turbo',
+    mode: 'image',
+    match: /qwen[-_. ]?image[-_. ]?2[-_. ]1[-_. ]?turbo/i,
+    needs: { '--vae': 'qwenvae', '--llm': 'qwen3vl8', '--llm_vision': 'qwen3vl8eyes' },
+    steps: 8,
+    guidance: 1,
+    edits: true,
+    args: ['--sampling-method', 'euler', '--sigmas', 'qwen-image-2.1-turbo'],
+  },
+  {
+    id: 'qwenedit2511',
+    name: 'Qwen-Image Edit 2511',
+    mode: 'image',
+    match: /qwen[-_. ]?image[-_. ]?edit[-_. ]?2511/i,
+    needs: { '--vae': 'qwen1vae', '--llm': 'qwen25vl', '--llm_vision': 'qwen25eyes' },
+    steps: 20,
+    guidance: 2.5,
+    edits: true,
+    args: ['--sampling-method', 'euler', '--flow-shift', '3', '--model-args', 'qwen_image_zero_cond_t=true'],
+  },
+  {
+    id: 'qwenedit',
+    name: 'Qwen-Image Edit',
+    mode: 'image',
+    match: /qwen[-_. ]?image[-_. ]?edit(?!.*(?:rapid|lightning))/i,
+    needs: { '--vae': 'qwen1vae', '--llm': 'qwen25vl', '--llm_vision': 'qwen25eyes' },
+    steps: 20,
+    guidance: 2.5,
+    edits: true,
+    args: ['--sampling-method', 'euler', '--flow-shift', '3'],
+  },
+  {
+    id: 'qwenclassic',
+    name: 'Qwen-Image',
+    mode: 'image',
+    match: /qwen[-_. ]?image(?![-_. ]?(?:2[-_. ]1|edit|layered))/i,
+    needs: { '--vae': 'qwen1vae', '--llm': 'qwen25vl' },
+    steps: 20,
+    guidance: 2.5,
+    args: ['--sampling-method', 'euler', '--flow-shift', '3'],
+  },
+  {
+    id: 'longcat',
+    name: 'LongCat Image',
+    mode: 'image',
+    match: /longcat[-_. ]?image(?!.*edit)/i,
+    needs: { '--vae': 'flux1vae', '--llm': 'qwen25vl' },
+    steps: 20,
+    guidance: 5,
+    args: ['--sampling-method', 'euler', '--flow-shift', '3'],
+  },
+  {
+    id: 'moss',
+    name: 'MOSS Image',
+    mode: 'image',
+    match: /moss[-_. ]?image/i,
+    needs: { '--vae': 'flux2vae', '--llm': 'qwen35', '--tokenizer': 'mosswords' },
+    steps: 20,
+    guidance: 3,
+  },
+  {
+    id: 'h3image',
+    name: 'MiniMax H3 Image',
+    mode: 'image',
+    match: /minimax[-_. ]?h3[-_. ]?image/i,
+    needs: { '--vae': 'h3image', '--llm': 'h3words' },
+    steps: 6,
+    guidance: 1,
+    edits: true,
+    large: true,
+    sizes: { Square: [2048, 2048], Tall: [1536, 2048], Wide: [2048, 1536] },
+    args: ['--sampling-method', 'euler', '--sigmas', 'minimax-h3-image', '--rng', 'cpu', '--vae-tiling'],
+  },
+  {
+    id: 'wan21',
+    name: 'Wan 2.1',
+    mode: 'video',
+    match: /wan[-_. ]?2[-_. ]?1[-_. ]?t2v[-_. ]?(?:1[-_. ]?3b|14b)/i,
+    needs: { '--vae': 'wan21vae', '--t5xxl': 'umt5' },
+    steps: 20,
+    guidance: 6,
+    stride: [1, 4],
+    video: {
+      draft: { width: 480, height: 272, frames: 17, fps: 16 },
+      full: { width: 832, height: 480, frames: 49, fps: 16 },
+    },
+    args: ['--sampling-method', 'euler', '--flow-shift', '3', '--vae-tiling'],
+  },
+  {
+    id: 'wan21photo',
+    name: 'Wan 2.1 photo to video',
+    mode: 'video',
+    starts: true,
+    match: /wan[-_. ]?2[-_. ]?1[-_. ]?i2v[-_. ]?14b/i,
+    needs: { '--vae': 'wan21vae', '--t5xxl': 'umt5', '--clip_vision': 'clipvision' },
+    steps: 20,
+    guidance: 6,
+    stride: [1, 4],
+    large: true,
+    video: {
+      draft: { width: 480, height: 272, frames: 17, fps: 16 },
+      full: { width: 832, height: 480, frames: 49, fps: 16 },
+    },
+    args: ['--sampling-method', 'euler', '--flow-shift', '3', '--vae-tiling'],
+  },
+  {
+    id: 'wan22large',
+    name: 'Wan 2.2 14B',
+    mode: 'video',
+    match: /wan[-_. ]?2[-_. ]?2[-_. ]?t2v(?!.*(?:lightx2v|distill|step)).*low[-_ ]?noise/i,
+    twin: '--high-noise-diffusion-model',
+    needs: { '--vae': 'wan21vae', '--t5xxl': 'umt5' },
+    steps: 10,
+    guidance: 3.5,
+    stride: [1, 4],
+    large: true,
+    video: {
+      draft: { width: 480, height: 272, frames: 17, fps: 16 },
+      full: { width: 832, height: 480, frames: 49, fps: 16 },
+    },
+    args: ['--sampling-method', 'euler', '--high-noise-steps', '8', '--flow-shift', '3', '--vae-tiling'],
+  },
+  {
+    id: 'wan22photo',
+    name: 'Wan 2.2 14B photo to video',
+    mode: 'video',
+    starts: true,
+    match: /wan[-_. ]?2[-_. ]?2[-_. ]?i2v(?!.*(?:lightx2v|distill|step)).*low[-_ ]?noise/i,
+    twin: '--high-noise-diffusion-model',
+    needs: { '--vae': 'wan21vae', '--t5xxl': 'umt5' },
+    steps: 10,
+    guidance: 3.5,
+    stride: [1, 4],
+    large: true,
+    video: {
+      draft: { width: 480, height: 272, frames: 17, fps: 16 },
+      full: { width: 832, height: 480, frames: 49, fps: 16 },
+    },
+    args: ['--sampling-method', 'euler', '--high-noise-steps', '8', '--flow-shift', '3', '--vae-tiling'],
+  },
+  {
+    id: 'ltx25',
+    name: 'LTX 2.5 with sound',
+    mode: 'video',
+    match: /ltx[-_. ]?2[-_. ]5.*distilled/i,
+    needs: { '--vae': 'ltx25vae', '--audio-vae': 'ltx25audio', '--llm': 'ltx25gemma' },
+    steps: 8,
+    guidance: 1,
+    stride: [1, 8],
+    large: true,
+    video: {
+      draft: { width: 768, height: 448, frames: 49, fps: 24 },
+      full: { width: 1280, height: 704, frames: 121, fps: 24 },
+    },
+    args: [
+      '--sampling-method',
+      'euler_a',
+      '--sigmas',
+      '1.0,0.99375,0.9875,0.98125,0.975,0.909375,0.725,0.421875,0.0',
+      '--vae-tiling',
+    ],
+  },
+  {
+    id: 'ltx25dev',
+    name: 'LTX 2.5 dev with sound',
+    mode: 'video',
+    match: /ltx[-_. ]?2[-_. ]5.*dev/i,
+    needs: { '--vae': 'ltx25vae', '--audio-vae': 'ltx25audio', '--llm': 'ltx25gemma' },
+    steps: 20,
+    guidance: 3,
+    stride: [1, 8],
+    large: true,
+    video: {
+      draft: { width: 768, height: 448, frames: 49, fps: 24 },
+      full: { width: 1280, height: 704, frames: 121, fps: 24 },
+    },
+    args: ['--sampling-method', 'euler', '--vae-tiling'],
+  },
+  {
+    id: 'ltx23',
+    name: 'LTX 2.3 with sound',
+    mode: 'video',
+    match: /ltx[-_. ]?2[-_. ]3.*distilled/i,
+    needs: {
+      '--vae': 'ltx23vae',
+      '--audio-vae': 'ltx23audio',
+      '--llm': 'gemma3',
+      '--embeddings-connectors': 'ltx23words',
+    },
+    steps: 8,
+    guidance: 1,
+    stride: [1, 8],
+    large: true,
+    video: {
+      draft: { width: 768, height: 448, frames: 49, fps: 24 },
+      full: { width: 1280, height: 704, frames: 121, fps: 24 },
+    },
+    args: [
+      '--sampling-method',
+      'euler',
+      '--sigmas',
+      '1.0,0.99375,0.9875,0.98125,0.975,0.909375,0.725,0.421875,0.0',
+      '--vae-tiling',
+    ],
+  },
+  {
+    id: 'ltx23dev',
+    name: 'LTX 2.3 dev with sound',
+    mode: 'video',
+    match: /ltx[-_. ]?2[-_. ]3.*dev/i,
+    needs: {
+      '--vae': 'ltx23vaedev',
+      '--audio-vae': 'ltx23audiodev',
+      '--llm': 'gemma3',
+      '--embeddings-connectors': 'ltx23wordsdev',
+    },
+    steps: 20,
+    guidance: 6,
+    stride: [1, 8],
+    large: true,
+    video: {
+      draft: { width: 768, height: 448, frames: 49, fps: 24 },
+      full: { width: 1280, height: 704, frames: 121, fps: 24 },
+    },
+    args: ['--sampling-method', 'euler', '--vae-tiling'],
+  },
+  {
+    id: 'h3',
+    name: 'MiniMax H3 with sound',
+    mode: 'video',
+    match: /minimax[-_. ]?h3[-_. ]?fl2va/i,
+    needs: { '--vae': 'h3video', '--audio-vae': 'h3audio', '--llm': 'h3words' },
+    steps: 20,
+    guidance: 1,
+    stride: [5, 17],
+    large: true,
+    video: {
+      draft: { width: 640, height: 352, frames: 22, fps: 24 },
+      full: { width: 864, height: 480, frames: 56, fps: 24 },
+    },
+    args: ['--rng', 'cpu', '--vae-tiling'],
+  },
+
   {
     id: 'zimage',
     name: 'Z-Image Turbo',
@@ -84,7 +426,8 @@ export const families = [
     name: 'Qwen-Image 2.1',
     mode: 'image',
     match: /qwen[-_. ]?image[-_. ]?2[-_. ]1(?!.*turbo)/i,
-    needs: { '--vae': 'qwenvae', '--llm': 'qwen3vl8' },
+    needs: { '--vae': 'qwenvae', '--llm': 'qwen3vl8', '--llm_vision': 'qwen3vl8eyes' },
+    edits: true,
     steps: 24,
     guidance: 6,
     args: ['--sampling-method', 'euler'],
@@ -141,6 +484,11 @@ export const families = [
     name: 'Wan 2.2 5B',
     mode: 'video',
     match: /wan[-_. ]?2[-_. ]?2[-_. ]?ti2v[-_. ]?5b/i,
+    stride: [1, 4],
+    video: {
+      draft: { width: 512, height: 288, frames: 25, fps: 24 },
+      full: { width: 832, height: 480, frames: 49, fps: 24 },
+    },
     needs: { '--vae': 'wan22vae', '--t5xxl': 'umt5' },
     steps: 20,
     guidance: 5,
@@ -149,7 +497,7 @@ export const families = [
 ]
 const weights = /\.(gguf|safetensors|sft)$/i
 const partial =
-  /(?:^|[/_.-])(?:vae|ae|clip|t5|umt5|text_encoders?|text_encoder|mmproj|llm|lora|loras|taesd|taef\d|tae|uncond|controlnet|control|adapter|encoder|decoder|connector|upscaler?)(?=[/_.-]|\d|$)|-\d{5}-of-\d{5}|diffusion_pytorch_model/i
+  /(?:^|[/_.-])(?:vae|ae|clip|t5|umt5|text_encoders?|text_encoder|mmproj|llm|lora|loras|taesd|taef\d|tae|uncond|controlnet|control|adapter|encoder|decoder|connectors?|upscaler?|high[-_ ]?noise)(?=[/_.-]|\d|$)|-\d{5}-of-\d{5}|high[-_ ]?noise|^org\/|diffusion_pytorch_model/i
 export const at = (f) => f.repo + '/' + f.path
 const named = Object.values(companions).map(([repo, path]) => repo + '/' + path)
 
@@ -162,21 +510,28 @@ export function familyOf({ repo, path }) {
     families.find((f) => f.match.test(repo) && !/lora|edit|control|inpaint/i.test(id))
   )
 }
-export const partsOf = (family) =>
-  Object.entries(family.needs).map(([flag, name]) => {
+const twinOf = (path) =>
+  path.replace(/low(?=[-_ ]?noise)/gi, (word) => (word === 'low' ? 'high' : word === 'LOW' ? 'HIGH' : 'High'))
+export const partsOf = (family, file) => [
+  ...Object.entries(family.needs).map(([flag, name]) => {
     const [repo, path, size] = companions[name]
     return { flag, repo, path, size }
-  })
-export const lacking = (library, family) =>
-  partsOf(family).filter((p) => !library.some((f) => at(f) === at(p) && f.size === p.size))
+  }),
+  ...(family.twin && file ? [{ flag: family.twin, repo: file.repo, path: twinOf(file.path) }] : []),
+]
+export const lacking = (library, family, file) =>
+  partsOf(family, file).filter((p) => !library.some((f) => at(f) === at(p) && (!p.size || f.size === p.size)))
+export const framesFor = ({ stride: [first, step] = [1, 4] }, wanted) =>
+  first + Math.max(1, Math.round((wanted - first) / step)) * step
 
 export function makers(library, mode = 'image') {
   return library
     .map((file) => ({ file, family: familyOf(file) }))
-    .filter(({ family }) => family?.mode === mode && !lacking(library, family).length)
+    .filter(({ file, family }) => family?.mode === mode && !lacking(library, family, file).length)
 }
 export function sizesFor(family, memory) {
   if (!family) return null
+  if (family.sizes) return family.sizes
   return memory >= 22e9
     ? { Square: [1024, 1024], Tall: [832, 1216], Wide: [1216, 832] }
     : { Square: [768, 768], Tall: [640, 960], Wide: [960, 640] }

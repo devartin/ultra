@@ -1004,7 +1004,7 @@ const presets = {
   ],
   video: [
     ['wan', 'Wan 2.1 · built in'],
-    ['wan22', 'Wan 2.2 · built in'],
+    ['wan22', 'Newer models · built in'],
     ['4d', '4DAnyone · GPU worker'],
     ['pan2', 'PAN 2'],
     ['video', 'Stable Video Diffusion'],
@@ -1026,7 +1026,8 @@ const presets = {
 const initial = {
   sd: { steps: 16, guidance: 7, width: 512, height: 512 },
   wan: { steps: 12, guidance: 5, width: 320, height: 192, frames: 9, fps: 8 },
-  wan22: { steps: 20, guidance: 5, width: 512, height: 288, frames: 25, fps: 24 },
+  wan22: {},
+
   speech: { speed: 1 },
   minimax: { width: 2048, height: 2048, steps: 6, guidance: 1 },
   pan2: { width: 1248, height: 704, steps: 50, guidance: 2.5, frames: 49, fps: 24 },
@@ -1307,10 +1308,9 @@ function Create({ preset, prompt, type, setPreset }) {
         ? models.find((s) => /svd|stable.video.diffusion/i.test(s))
         : models[0]
   const model = models.includes(choice) ? choice : target || ''
-  const family =
-    preset === 'sd'
-      ? familyOf(state.library.find((f) => key(f) === model) || { repo: '', path: '' })
-      : undefined
+  const family = ['sd', 'wan22'].includes(preset)
+    ? familyOf(state.library.find((f) => key(f) === model) || { repo: '', path: '' })
+    : undefined
   const clones = speech && !/kokoro|soprano|tiny-voca/i.test(model)
   const matches = zonos || clones
   const need = owned ? !models.length : large ? !target && !pack.ready : pack && !pack.ready
@@ -1318,6 +1318,7 @@ function Create({ preset, prompt, type, setPreset }) {
   const enabled =
     !need &&
     (!source ? (custom && workflow) || prompt.trim() : input) &&
+    (!family?.starts || input) &&
     (!matches || !input || authorized) &&
     (!external || !!remote) &&
     (custom ? !!workflow : !external || !!model || large)
@@ -1357,18 +1358,16 @@ function Create({ preset, prompt, type, setPreset }) {
   const made = family && {
     steps: family.steps,
     guidance: family.guidance,
-    width: shapes.Square[0],
-    height: shapes.Square[1],
+    ...(family.video?.draft || { width: shapes.Square[0], height: shapes.Square[1] }),
   }
   const { by, ...held } = chosen
-  const config =
-    preset !== 'sd'
-      ? held
-      : by !== family?.id
-        ? made || initial.sd
-        : carried && !family
-          ? { ...held, width: shapes[carried][0], height: shapes[carried][1] }
-          : held
+  const config = !['sd', 'wan22'].includes(preset)
+    ? held
+    : by !== family?.id
+      ? made || initial[preset]
+      : carried && !family
+        ? { ...held, width: shapes[carried][0], height: shapes[carried][1] }
+        : held
   const shape = Object.keys(shapes).find((name) => same(config)(shapes[name]))
   const adjust = (next) => setConfig(family ? { ...next, by: family.id } : next)
   async function connect(manual = false) {
@@ -1582,6 +1581,7 @@ function Create({ preset, prompt, type, setPreset }) {
                 }
               />
             )}
+            {family?.starts && !input && <p>This model brings a picture to life. Add one to begin.</p>}
             {matches && input && (
               <label className="row sub">
                 <input type="checkbox" checked={authorized} onChange={(e) => consent(e.target.checked)} />I
@@ -1779,18 +1779,22 @@ function Create({ preset, prompt, type, setPreset }) {
             <Segments value={String(count)} options={['1', '2', '4']} change={(n) => setCount(Number(n))} />
           </div>
         )}
-        {['wan', 'wan22'].includes(preset) && (
+        {(preset === 'wan' || family?.video) && (
           <div className="field">
             Quality
             <Segments
-              value={config.frames === initial[preset].frames ? 'Quick draft' : 'Higher quality'}
+              value={
+                config.frames === (family?.video.draft || initial.wan).frames
+                  ? 'Quick draft'
+                  : 'Higher quality'
+              }
               options={['Quick draft', 'Higher quality']}
               change={(name) =>
                 adjust(
                   name === 'Quick draft'
-                    ? initial[preset]
-                    : preset === 'wan22'
-                      ? { ...initial.wan22, width: 832, height: 480, frames: 49 }
+                    ? made || initial.wan
+                    : family
+                      ? { ...made, ...family.video.full }
                       : { ...initial.wan, width: 480, height: 272, frames: 33, steps: 24, fps: 16 },
                 )
               }

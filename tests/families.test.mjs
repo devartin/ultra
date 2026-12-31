@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { familyOf, lacking, makers, partsOf } from '../backend/recipes.mjs'
+import { familyOf, framesFor, lacking, makers, partsOf } from '../backend/recipes.mjs'
 import { isChat, isImage, isSong, packs, senses, speakers } from '../backend/catalog.mjs'
 import { variants } from '../backend/tasks.mjs'
 import { sensesOf } from '../backend/arch.mjs'
@@ -20,6 +20,20 @@ test('new image and video models are recognised, and companions are not mistaken
     'leejet/Ideogram-4.6-dev-GGUF/ideogram_4.6-Q4_K_M.gguf': 'ideogram',
     'city96/FLUX.1-schnell-gguf/flux1-schnell-Q4_K_S.gguf': 'flux1',
     'QuantStack/Wan2.2-TI2V-5B-GGUF/Wan2.2-TI2V-5B-Q4_K_M.gguf': 'wan22',
+    'unsloth/FLUX.2-klein-9B-GGUF/flux-2-klein-9b-Q4_K_M.gguf': 'flux2nine',
+    'city96/FLUX.2-dev-gguf/flux2-dev-Q4_K_S.gguf': 'flux2dev',
+    'QuantStack/FLUX.1-Kontext-dev-GGUF/flux1-kontext-dev-Q4_K_M.gguf': 'kontext',
+    'unsloth/Qwen-Image-2.1-Turbo-GGUF/qwen-image-2.1-turbo-Q4_K_M.gguf': 'qwenturbo',
+    'unsloth/Qwen-Image-Edit-2511-GGUF/qwen-image-edit-2511-Q4_K_M.gguf': 'qwenedit2511',
+    'unsloth/Qwen-Image-2512-GGUF/qwen-image-2512-Q4_K_M.gguf': 'qwenclassic',
+    'leejet/MOSS-Image-SFT-GGUF/MOSS-Image-SFT-Q4_K.gguf': 'moss',
+    'unsloth/MiniMax-H3-Image-GGUF/minimax_h3_image_pruned-Q4_K_M.gguf': 'h3image',
+    'QuantStack/Wan2.2-T2V-A14B-GGUF/LowNoise/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf': 'wan22large',
+    'QuantStack/Wan2.2-T2V-A14B-GGUF/HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf': undefined,
+    'unsloth/LTX-2.3-GGUF/distilled/ltx-2.3-22b-distilled-Q4_K_M.gguf': 'ltx23',
+    'unsloth/LTX-2.3-GGUF/vae/ltx-2.3-22b-distilled_video_vae.safetensors': undefined,
+    'leejet/MiniMax-H3-GGUF/minimax_h3_fl2va_pruned-Q4_K_M.gguf': 'h3',
+    'leejet/MiniMax-H3-GGUF/qwen3vl_32b_minimax_h3-Q4_K_M.gguf': undefined,
     'QuantStack/Wan2.2-TI2V-5B-GGUF/VAE/Wan2.2_VAE.safetensors': undefined,
     'Comfy-Org/z_image_turbo/split_files/vae/ae.safetensors': undefined,
     'Qwen/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf': undefined,
@@ -99,4 +113,36 @@ test('long scripts are spoken in natural pieces and joined without clicks', () =
   assert.equal(joined.readUInt32LE(40), (100 + 240 + 50) * 2)
   assert.equal(joined.length, 44 + 780)
   assert.throws(() => joinSound([Buffer.from('nope'), Buffer.from('nope')]), /no sound/)
+})
+
+test('two-part video models bring both halves, and lengths fit each model', () => {
+  const file = {
+    repo: 'QuantStack/Wan2.2-T2V-A14B-GGUF',
+    path: 'LowNoise/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf',
+  }
+  const family = familyOf(file)
+  const twin = partsOf(family, file).at(-1)
+  assert.deepEqual(
+    [twin.flag, twin.path],
+    ['--high-noise-diffusion-model', 'HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf'],
+  )
+  const others = partsOf(family, file).map((p) => ({ size: 1, ...p }))
+  assert.equal(makers([file, ...others], 'video').length, 1)
+  assert.equal(makers([file, ...others.slice(0, -1)], 'video').length, 0)
+  const half = file.path.replaceAll('Low', 'High')
+  assert.deepEqual(
+    variants(
+      file.repo,
+      [
+        { path: file.path, size: 9 },
+        { path: half, size: 9 },
+      ],
+      'text-to-video',
+    ).map((v) => v.kind),
+    ['video', 'support'],
+  )
+  const lengths = (id, wanted) => framesFor(familyOf(id), wanted)
+  assert.equal(lengths(file, 32), 33)
+  assert.equal(lengths({ repo: 'a/b', path: 'minimax_h3_fl2va-Q4_K_M.gguf' }, 50), 56)
+  assert.equal(lengths({ repo: 'a/b', path: 'ltx-2.3-22b-distilled-Q4_K_M.gguf' }, 120), 121)
 })

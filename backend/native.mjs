@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { join, extname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { key, fileFor, packs, isChat, isImage, eyes, senses } from './catalog.mjs'
-import { familyOf, lacking, partsOf } from './recipes.mjs'
+import { familyOf, framesFor, lacking, partsOf } from './recipes.mjs'
 import { joinSound, split } from './sound.mjs'
 import { exe, mac, machine } from './platform.mjs'
 
@@ -448,13 +448,15 @@ export async function diffusion({
   const chosenFile = library.find((f) => key(f) === model)
   const family = chosenFile && familyOf(chosenFile)
   if (family) {
-    const missing = lacking(library, family)
+    const missing = lacking(library, family, chosenFile)
     if (missing.length)
       throw new Error('Download ' + family.name + ' again in Models. A companion file is missing.')
+    if (family.starts && !input)
+      throw new Error('Add a picture first. ' + family.name + ' brings one to life.')
     args.push('--diffusion-model', chosenFile.absolutePath, '--diffusion-fa', ...(family.args || []))
-    for (const part of partsOf(family)) args.push(part.flag, fileFor(library, part).absolutePath)
-    if (!mac) args.push('--offload-to-cpu')
-    if (video) args.push('--video-frames', String(frames), '--fps', String(fps))
+    for (const part of partsOf(family, chosenFile)) args.push(part.flag, fileFor(library, part).absolutePath)
+    if (!mac || family.large) args.push('--offload-to-cpu')
+    if (video) args.push('--video-frames', String(framesFor(family, frames)), '--fps', String(fps))
   } else if (video) {
     const files = packs.find((p) => p.id === 'wan').files.map((f) => fileFor(library, f))
     if (files.some((f) => !f)) throw new Error('Install the full Wan 2.1 video pack first.')

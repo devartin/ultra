@@ -55,6 +55,14 @@ export async function inspectListen(root) {
   return { ready: checks.every(Boolean), bytes: bytes + 210e6 }
 }
 
+const proof = [
+  'import io, wave, faster_whisper',
+  'sound = io.BytesIO()',
+  'w = wave.open(sound, "wb")',
+  'w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)',
+  'w.writeframes(bytes(16000)), w.close(), sound.seek(0)',
+  'assert len(faster_whisper.decode_audio(sound)) > 7000',
+].join('\n')
 export async function setupListen({ root, signal, onProgress, hub = createHub(root) }) {
   const { base, venv, python, marker } = paths(root)
   await mkdir(base, { recursive: true, mode: 0o700 })
@@ -71,7 +79,7 @@ export async function setupListen({ root, signal, onProgress, hub = createHub(ro
     ['pip', 'install', '--python', python, '--require-hashes', '--only-binary', ':all:', '-r', requirements],
     options,
   )
-  await execute(python, ['-IB', '-c', 'import faster_whisper'], options)
+  await execute(python, ['-IB', '-c', proof], options)
   let done = 0
   for (const [path, size] of Object.entries(files)) {
     await hub.download({

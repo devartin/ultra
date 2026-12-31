@@ -171,13 +171,15 @@ export function variants(repo, files, task) {
           ? family.mode
           : speech
             ? 'voice'
-            : isChat(file) && !other
-              ? 'chat'
-              : isImage(file) && g.paths.length === 1 && g.size > 1e9 && (!task || /image/.test(task))
-                ? 'image'
-                : /\.(gguf|safetensors|onnx|bin|pth?|ckpt|sft|npz|tflite|mlmodel)$/i.test(g.path)
-                  ? 'weights'
-                  : 'support'
+            : /high[-_ ]?noise|(^|\/)tokenizer\.json$/i.test(g.path)
+              ? 'support'
+              : isChat(file) && !other
+                ? 'chat'
+                : isImage(file) && g.paths.length === 1 && g.size > 1e9 && (!task || /image/.test(task))
+                  ? 'image'
+                  : /\.(gguf|safetensors|onnx|bin|pth?|ckpt|sft|npz|tflite|mlmodel)$/i.test(g.path)
+                    ? 'weights'
+                    : 'support'
     return {
       ...g,
       kind,

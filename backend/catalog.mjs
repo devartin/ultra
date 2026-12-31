@@ -1,4 +1,4 @@
-import { families, partsOf } from './recipes.mjs'
+import { families, familyOf, partsOf } from './recipes.mjs'
 
 const pack = (id, mode, name, description, files, workflow = false) => ({
   workflow,
@@ -100,9 +100,10 @@ export const fileFor = (library, file) =>
   library.find((f) => key(f) === key(file) && (!file.size || file.size === f.size))
 export const installed = (library, pack) => pack.files.every((f) => fileFor(library, f))
 export const isChat = (f) =>
+  !familyOf(f) &&
   f.chat !== false &&
   /\.gguf$/i.test(f.path) &&
-  !/ZONOS|umt5|t5-v1|mmproj|kokoro|yue2|minimax-?music|[-_]tts|[-_]asr|voxcpm|chatterbox|z[-_]?image|flux|qwen[-_]?image|krea|ernie-image|ideogram|imatrix|vision-encoder|triposr|wan2[.\-]/i.test(
+  !/ZONOS|umt5|t5-v1|mmproj|kokoro|yue2|minimax-?music|[-_]tts|[-_]asr|voxcpm|chatterbox|z[-_]?image|flux|qwen[-_]?image|krea|ernie-image|ideogram|chroma|moss[-_]?image|longcat[-_]?image|ltx[-_.]?2|minimax[-_]?h3|minimax_h3|imatrix|vision-encoder|triposr|wan2[.\-]/i.test(
     key(f),
   ) &&
   !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(f.path)

@@ -223,6 +223,7 @@ if (full) {
     await go('Chat')
     await button('New chat').click()
     await page.waitForTimeout(500)
+    await page.locator('.composer textarea').fill('')
     await button('Dictate').click()
     await page.waitForTimeout(6000)
     await button('Finish dictating').click()
@@ -231,6 +232,7 @@ if (full) {
     })
     const heard = await page.locator('.composer textarea').inputValue()
     await page.locator('.composer textarea').fill('')
+    if (!/ultra|welcome|local|studio|creative/i.test(heard)) throw new Error('Heard: ' + heard)
     return JSON.stringify(heard.slice(0, 120))
   })
   await step('talk', async () => {

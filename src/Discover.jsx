@@ -120,7 +120,10 @@ function Repository({ id, path, back }) {
       }
     const family = v?.family && familyOf({ repo: id, path: v.path })
     if (!family) return v
-    const helpers = lacking(state.library, family)
+    const helpers = lacking(state.library, family, { repo: id, path: v.path }).map((f) => ({
+      size: info.files.find((x) => x.path === f.path)?.size || 0,
+      ...f,
+    }))
     return {
       ...v,
       size: v.size + helpers.reduce((n, f) => n + f.size, 0),
