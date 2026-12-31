@@ -22,9 +22,9 @@ Single-file Stable Diffusion 1.5 and SDXL checkpoints work on their own. The fam
 
 | Family               | Helper files | What it does                               | Run by us |
 | -------------------- | -----------: | ------------------------------------------ | --------- |
-| Z-Image Turbo        |       2.8 GB | Text to image                              | Not yet   |
+| Z-Image Turbo        |       2.8 GB | Text to image                              | Yes       |
 | Z-Image              |       2.8 GB | Text to image                              | Not yet   |
-| FLUX.2 klein         |       2.8 GB | Text to image, and edits from instructions | Not yet   |
+| FLUX.2 klein         |       2.8 GB | Text to image, and edits from instructions | Yes       |
 | FLUX.2 klein base    |       2.8 GB | Text to image, and edits from instructions | Not yet   |
 | FLUX.2 klein 9B      |       5.4 GB | Text to image, and edits from instructions | Not yet   |
 | FLUX.2 klein base 9B |       5.4 GB | Text to image, and edits from instructions | Not yet   |
@@ -51,7 +51,7 @@ Single-file Stable Diffusion 1.5 and SDXL checkpoints work on their own. The fam
 
 | Family                     | Helper files | What it does                              | Run by us |
 | -------------------------- | -----------: | ----------------------------------------- | --------- |
-| Wan 2.1                    |       3.9 GB | Text to video                             | Not yet   |
+| Wan 2.1                    |       3.9 GB | Text to video                             | Yes       |
 | Wan 2.1 photo to video     |       5.2 GB | Needs a starting picture                  | Not yet   |
 | Wan 2.2 14B                |       3.9 GB | Text to video                             | Not yet   |
 | Wan 2.2 14B photo to video |       3.9 GB | Needs a starting picture                  | Not yet   |
@@ -60,7 +60,7 @@ Single-file Stable Diffusion 1.5 and SDXL checkpoints work on their own. The fam
 | LTX 2.3 with sound         |      11.4 GB | Can start from a picture. Makes sound too | Not yet   |
 | LTX 2.3 dev with sound     |      11.4 GB | Can start from a picture. Makes sound too | Not yet   |
 | MiniMax H3 with sound      |      24.0 GB | Can start from a picture. Makes sound too | Not yet   |
-| Wan 2.2 5B                 |       5.1 GB | Can start from a picture                  | Not yet   |
+| Wan 2.2 5B                 |       5.1 GB | Can start from a picture                  | Yes       |
 
 "Not yet" means the recipe follows the [engine's own documentation](https://github.com/leejet/stable-diffusion.cpp/tree/master/docs/models) and every file has been checked, but we have not run that model from start to finish. If one gives you trouble, [tell us](https://github.com/devartin/ultra/issues/new/choose).
 
@@ -70,8 +70,8 @@ Single-file Stable Diffusion 1.5 and SDXL checkpoints work on their own. The fam
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------- |
 | Your system's voices                                           | Reads text aloud                                                                            | Yes       |
 | [ZONOS3-Mini](ZONOS.md)                                        | Natural speech, and matches a voice you have permission to use                              | Yes       |
-| [Kokoro](https://huggingface.co/ggml-org/Kokoro-82M-GGUF)      | Many voices in 270 MB. Once installed, Ultra also uses it to read answers aloud and to talk | Not yet   |
-| [YuE2](https://huggingface.co/ggml-org/YuE2-3B-GGUF)           | Sings your lyrics. Licensed for non-commercial use                                          | Not yet   |
+| [Kokoro](https://huggingface.co/ggml-org/Kokoro-82M-GGUF)      | Many voices in 270 MB. Once installed, Ultra also uses it to read answers aloud and to talk | Yes       |
+| [YuE2](https://huggingface.co/ggml-org/YuE2-3B-GGUF)           | Sings your lyrics. Licensed for non-commercial use                                          | Yes       |
 | Other speech models that llama.cpp supports, such as Qwen3-TTS | Speech, and voice matching where the model offers it                                        | Not yet   |
 
 ## Listening
