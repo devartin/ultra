@@ -68,6 +68,7 @@ import {
   starter,
 } from '../backend/auto.mjs'
 import { Fetching, Steps } from './Steps'
+import Looks from './Looks'
 import { aloud, hearing, hush, sample, seeing, voiceName, watching } from './attach'
 import { EngineButton } from './Manage'
 import { Result } from './Results'
@@ -1530,6 +1531,9 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
       negative,
       ...config,
       style,
+      look: looking ? look : undefined,
+      styleFile: looking && styles.includes(styleFile) ? styleFile : undefined,
+      strength,
       limit: song && length === 'Short' ? 2200 : undefined,
       voice: selectedVoice,
       authorized,
@@ -1539,6 +1543,11 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
     })
   }
 
+  const styles = state.library.filter((f) => f.style).map(key)
+  const looking = ['sd', 'wan', 'wan22'].includes(preset)
+  const [look, setLook] = useKept('look', undefined, ''),
+    [styleFile, setStyleFile] = useKept(preset + '.styleFile', undefined, ''),
+    [strength, setStrength] = useKept(preset + '.strength', undefined, 0.9)
   const [strokes, setStrokes] = useState(0),
     [polishing, setPolishing] = useState(false),
     [plainer, setPlainer] = useState('')
@@ -1893,6 +1902,12 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
             </select>
           </label>
         )}
+        {looking && (
+          <div className="field">
+            Look
+            <Looks value={look} change={setLook} />
+          </div>
+        )}
         {preset === 'sd' && (
           <div className="field">
             Shape
@@ -1961,6 +1976,43 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
               <summary>
                 Exact settings <ChevronDown />
               </summary>
+              {looking && (
+                <div className="stack narrow stylefile">
+                  {styles.length > 0 && (
+                    <label className="field">
+                      Style file
+                      <select value={styleFile} onChange={(e) => setStyleFile(e.target.value)}>
+                        <option value="">None</option>
+                        {styles.map((m) => (
+                          <option key={m} value={m}>
+                            {labelled(m, styles)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {styles.includes(styleFile) && (
+                    <label className="field">
+                      Strength, {Math.round(strength * 100)}%
+                      <input
+                        type="range"
+                        min="0.1"
+                        max="1.5"
+                        step="0.05"
+                        value={strength}
+                        onChange={(e) => setStrength(+e.target.value)}
+                      />
+                    </label>
+                  )}
+                  <button
+                    className="inline self"
+                    title="A LoRA made for the model above"
+                    onClick={() => request('importModel')}
+                  >
+                    Add a style file
+                  </button>
+                </div>
+              )}
               <div className="numbers">
                 {Object.entries(config).map(([k, v]) => (
                   <label className="field" key={k}>

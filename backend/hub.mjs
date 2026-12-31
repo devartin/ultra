@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
 import { lstat, mkdir, open, readdir, rename, statfs, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { ggufFacts, sensesOf, supports } from './arch.mjs'
+import { ggufFacts, isStyle, sensesOf, supports } from './arch.mjs'
 import { isImage } from './catalog.mjs'
 import { familyOf } from './recipes.mjs'
 import { taskFor, sorts, parameters } from './tasks.mjs'
@@ -363,6 +363,11 @@ export function createHub(dataRoot) {
           const info = await inspect(absolutePath)
           if (!info?.isFile()) continue
           const row = { repo, path, size: info.size, absolutePath }
+          if (/\.safetensors$/i.test(path) && info.size < 3e9) {
+            const id = absolutePath + info.size + info.mtimeMs
+            if (!headers.has(id)) headers.set(id, { style: await isStyle(absolutePath).catch(() => false) })
+            if (headers.get(id).style) row.style = true
+          }
           if (/\.gguf$/i.test(path)) {
             const id = absolutePath + info.size + info.mtimeMs
             if (!headers.has(id)) {

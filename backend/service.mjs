@@ -1,6 +1,7 @@
 import { constants } from 'node:fs'
 import { totalmem } from 'node:os'
 import { bestChat, packKey, painters, painting } from './auto.mjs'
+import { looks, withLook } from './looks.mjs'
 import { firstTool, kitFor, linksIn } from './tools.mjs'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
@@ -122,6 +123,13 @@ function validate(d) {
       )
     if ([out.width, out.height].some((n) => n < 128 || n > 2048 || n % 16 !== 0))
       throw new Error('Choose dimensions between 128 and 2048 in steps of 16.')
+  }
+  if (['sd', 'wan', 'wan22'].includes(d.preset)) {
+    if (looks.some((l) => l.id === d.look)) out.look = d.look
+    if (d.styleFile) {
+      out.styleFile = String(d.styleFile).slice(0, 1500)
+      out.strength = number(d.strength ?? 0.9, 0.1, 1.5, 'Style strength', false)
+    }
   }
   if (d.preset === 'song') {
     out.style = String(d.style || '')
@@ -807,7 +815,8 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       }
       let files
       if (preset === 'enlarge') files = await enlarge(args)
-      else if (['sd', 'wan', 'wan22'].includes(preset)) files = await diffusion(args)
+      else if (['sd', 'wan', 'wan22'].includes(preset))
+        files = await diffusion({ ...args, prompt: withLook(args.prompt, opts.look) })
       else if (preset === 'speech' || preset === 'song') {
         const file = speakers(args.library).find((f) => key(f) === opts.model)
         if (!file) throw new Error('Choose a downloaded voice model.')

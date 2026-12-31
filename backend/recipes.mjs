@@ -548,6 +548,7 @@ export const framesFor = ({ stride: [first, step] = [1, 4] }, wanted) =>
 
 export function makers(library, mode = 'image') {
   return library
+    .filter((file) => !file.style)
     .map((file) => ({ file, family: familyOf(file) }))
     .filter(({ file, family }) => family?.mode === mode && !lacking(library, family, file).length)
     .sort((a, b) => (a.family.id === 'wan21') - (b.family.id === 'wan21'))

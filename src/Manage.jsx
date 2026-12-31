@@ -26,8 +26,10 @@ import { version } from '../package.json'
 const parts = Object.values(companions).map(([repo, path]) => repo + '/' + path)
 const partial = (f) => parts.includes(key(f))
 const opens = (f, library) => {
+  if (f.style) return undefined
   const model = key(f),
     family = familyOf(f)
+
   if (family) return [family.mode, { model, preset: family.mode === 'video' ? 'wan22' : 'sd' }]
   if (speakers(library).includes(f)) return ['voice', { model, preset: isSong(model) ? 'song' : 'speech' }]
   if (isChat(f)) return ['chat', { model }]
@@ -36,7 +38,7 @@ const opens = (f, library) => {
 const kinds = [
   ['voice', 'Voice', (f) => /zonos|kokoro|yue|music|[-_]tts/i.test(key(f))],
   ['chat', 'Chat', (f) => isChat(f) || /mmproj/i.test(f.path)],
-  ['image', 'Image', (f) => isImage(f) || /esrgan/i.test(f.path) || familyOf(f)?.mode === 'image'],
+  ['image', 'Image', (f) => isImage(f) || f.style || /esrgan/i.test(f.path) || familyOf(f)?.mode === 'image'],
   ['video', 'Video', (f) => /wan|umt5/i.test(key(f))],
   ['shared', 'Shared parts', (f) => partial(f)],
   ['3d', '3D', (f) => /triposr|u-?2-?net/i.test(key(f))],

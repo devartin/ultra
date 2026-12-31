@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { totalmem } from 'node:os'
 import { randomBytes } from 'node:crypto'
-import { stat, writeFile, unlink } from 'node:fs/promises'
+import { copyFile, link, mkdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join, extname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -590,11 +590,16 @@ export async function diffusion({
   fps,
   input,
   mask,
+  styleFile,
+  strength,
   outputDir,
   signal,
   onProgress,
 }) {
   const video = mode === 'video'
+  const style = styleFile && library.find((f) => f.style && key(f) === styleFile)
+  if (styleFile && !style) throw new Error('That style file is no longer here. Choose another one.')
+
   const out = video ? 'video.webm' : 'image.png'
   const args = [
     '-M',
@@ -602,7 +607,7 @@ export async function diffusion({
     '-o',
     join(outputDir, out),
     '-p',
-    prompt,
+    style ? prompt + ' <lora:style:' + strength + '>' : prompt,
     '-n',
     negative,
     '-W',
@@ -659,7 +664,14 @@ export async function diffusion({
     if (file.repo === 'Comfy-Org/stable-diffusion-v1-5-archive')
       args.push('--sampling-method', 'dpm++2m', '--scheduler', 'karras')
   }
-  let ref, veil
+  let ref, veil, shelf
+  if (style) {
+    shelf = join(outputDir, 'style')
+    await mkdir(shelf, { recursive: true })
+    const place = join(shelf, 'style.safetensors')
+    await link(style.absolutePath, place).catch(() => copyFile(style.absolutePath, place))
+    args.push('--lora-model-dir', shelf)
+  }
   const sketch = join(outputDir, video ? 'preview.webp' : 'preview.png')
   args.push('--preview', 'proj', '--preview-path', sketch, '--preview-interval', '1')
 
@@ -714,6 +726,7 @@ export async function diffusion({
     return [out]
   } finally {
     for (const file of [ref, veil, sketch]) if (file) await unlink(file).catch(() => {})
+    if (shelf) await rm(shelf, { recursive: true, force: true })
   }
 }
 

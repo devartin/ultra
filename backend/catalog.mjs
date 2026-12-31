@@ -118,6 +118,7 @@ export const isChat = (f) =>
   !other.test(f.path) &&
   !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(f.path)
 export const isImage = (f) =>
+  !f.style &&
   /\.safetensors$/i.test(f.path) &&
   !/ZONOS|triposr|esrgan|faster-whisper|text_encoders|diffusion_models|\/vae\/|unet\/|lora|huggingface.*model-\d+|(?:^|\/)model(?:-\d+-of-\d+)?\.safetensors|hunyuan.?3d|svd|stable.video.diffusion/i.test(
     key(f),
