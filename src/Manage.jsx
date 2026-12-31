@@ -32,7 +32,7 @@ const opens = (f, library) => {
 
   if (family) return [family.mode, { model, preset: family.mode === 'video' ? 'wan22' : 'sd' }]
   if (speakers(library).includes(f)) return ['voice', { model, preset: isSong(model) ? 'song' : 'speech' }]
-  if (isChat(f)) return ['chat', { model }]
+  if (isChat(f)) return ['chat', { model, fresh: true }]
   return isImage(f) ? ['image', { model, preset: 'sd' }] : undefined
 }
 const kinds = [

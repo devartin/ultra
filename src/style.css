@@ -1278,7 +1278,7 @@ details[open] summary > svg:last-child {
 }
 .toast {
   position: fixed;
-  bottom: 22px;
+  top: 16px;
   left: 50%;
   z-index: 20;
   display: flex;
@@ -1713,7 +1713,7 @@ aside {
 }
 .toast.leaving {
   opacity: 0;
-  translate: -50% 14px;
+  translate: -50% -14px;
 }
 .toast > svg:first-child {
   animation: pop 0.6s 0.12s var(--settle) backwards;
@@ -1721,7 +1721,7 @@ aside {
 @keyframes toast {
   from {
     opacity: 0;
-    translate: -50% 30px;
+    translate: -50% -30px;
     scale: 0.92;
   }
 }

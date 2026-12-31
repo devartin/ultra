@@ -258,9 +258,9 @@ export function createService(root, notify, { compute, memory: memorySize = tota
     if (!next || fit(next.size, memorySize) === 'heavy') return
     trial = new AbortController()
     try {
-      const { plain, boosted } = await timeTrial(next, quickener(library, next), trial.signal)
+      const result = await timeTrial(next, quickener(library, next), trial.signal)
 
-      await noted(key(next), { plain, boosted })
+      await noted(key(next), result)
     } catch (error) {
       if (!trial.signal.aborted) {
         console.error('The speed test stopped: ' + error.message)

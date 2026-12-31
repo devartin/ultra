@@ -258,11 +258,13 @@ export const timeTrial = (file, draft, signal) =>
       }
     }
     const plain = await pace()
-    const boosted = await pace(draft.absolutePath).catch(() => {
+    let trouble
+    const boosted = await pace(draft.absolutePath).catch((error) => {
       signal?.throwIfAborted()
+      trouble = String(error.message).slice(0, 300)
       return 0
     })
-    return { plain, boosted }
+    return { plain, boosted, ...(trouble ? { trouble } : {}) }
   })
 async function chatServer(file, projector, signal, onProgress) {
   const fits = (s) =>
