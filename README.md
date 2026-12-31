@@ -27,7 +27,7 @@ No account, no subscription, and nothing you type leaves your machine.
 | **Windows** 10 or 11, 64-bit              | [**Windows download**](https://github.com/devartin/ultra/releases/latest) (`.exe`)              | If SmartScreen appears, choose **More info**, then **Run anyway**.                                                                     |
 | **Linux** Ubuntu 24.04 or similar, 64-bit | [**Linux download**](https://github.com/devartin/ultra/releases/latest) (`.deb` or `.AppImage`) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you.                                                                |
 
-The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and the Windows and Linux files are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
+The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and all of them are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
 
 On first launch, tap the studios you want and press one button. After that, everything works offline.
 
