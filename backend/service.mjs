@@ -710,7 +710,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
         const painter = d.compare ? undefined : painters(args.library)[0]
         const files = opts.documents ? await documents.texts(opts.documents.map((f) => f.id)) : {}
         const useful = opts.tools !== false && !opts.inspectTokens && !d.compare && file?.size > 9e8
-        const kit = useful
+        const offer = useful
           ? kitFor({
               compute,
               web: settings.web === true || opts.web === true,
@@ -721,6 +721,8 @@ export function createService(root, notify, { compute, memory: memorySize = tota
               paint: painter && ((words) => wanted.length < 3 && wanted.push(words)),
             })
           : {}
+        const first = firstTool(prompt, offer, files)
+        const kit = first || file?.size > 2e9 ? offer : {}
         const links = linksIn(
           messages.map((m) => (m.role === 'user' ? m.content : '')).join(' ') + ' ' + prompt,
         )
@@ -768,7 +770,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
           sounds,
           kit,
           onCall,
-          first: firstTool(prompt, kit, files),
+          first,
         })
         if (painter && useful && !wanted.length && asksPicture(prompt)) {
           ctx.onProgress({ message: 'Picturing it…' })
