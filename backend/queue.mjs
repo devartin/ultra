@@ -100,11 +100,15 @@ export class Queue {
     if (this.closed) return
     for (const job of this.jobs) {
       if (job.status !== 'queued' || !job.waits || this.blocked(job)) continue
-      if (this.jobs.find((j) => j.id === job.waits)?.status === 'done') continue
+      const carrier = this.jobs.find((j) => j.id === job.waits)
+      if (carrier?.status === 'done') continue
+
       this.work.delete(job.id)
       Object.assign(job, {
         status: 'failed',
-        message: 'The download did not finish. Try again when you are ready.',
+        message:
+          'The download did not finish. ' +
+          ((carrier?.status === 'failed' && carrier.message) || 'Try again when you are ready.'),
         ended: Date.now(),
       })
       this.publish()
@@ -168,6 +172,7 @@ export class Queue {
       Object.assign(job, { status: 'cancelled', message: 'Cancelled', ended: Date.now() })
     } else job.message = 'Stopping…'
     this.publish()
+    this.run()
   }
   async remove(id) {
     const job = this.jobs.find((j) => j.id === id)

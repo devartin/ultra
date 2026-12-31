@@ -828,10 +828,10 @@ summary {
   font-size: 13px;
   font-weight: 610;
 }
-summary svg:last-child {
+summary > svg:last-child {
   margin-left: auto;
 }
-details[open] summary svg:last-child {
+details[open] summary > svg:last-child {
   transform: rotate(180deg);
 }
 .centerintro,
@@ -1738,7 +1738,7 @@ details[open]::details-content {
   height: auto;
   opacity: 1;
 }
-summary svg:last-child {
+summary > svg:last-child {
   transition: transform 0.4s var(--settle);
 }
 .options {
@@ -3246,6 +3246,8 @@ summary svg:last-child {
 
 .steps {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+
   gap: 2px;
   margin: 10px 0 12px;
   padding: 0;
@@ -3282,7 +3284,9 @@ summary svg:last-child {
 .step summary,
 .step .line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+
   gap: 10px;
   min-height: 34px;
   color: var(--soft);
@@ -3367,9 +3371,7 @@ summary svg:last-child {
   color: var(--muted);
   transition: rotate 0.4s var(--settle);
 }
-details[open] > summary > .turn {
-  rotate: 180deg;
-}
+
 .step pre {
   max-width: 100%;
   margin: 4px 0 10px 36px;
@@ -3391,7 +3393,8 @@ details[open] > summary > .turn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 260px;
+  max-width: min(260px, 100%);
+
   padding: 4px 9px;
   overflow: hidden;
   border-radius: 7px;
@@ -3465,8 +3468,10 @@ details[open] > summary > .turn {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--gel);
-  opacity: 0.85;
+  background: light-dark(
+    color-mix(in oklab, var(--gel) 85%, var(--surface)),
+    color-mix(in oklab, var(--gel) 36%, var(--surface))
+  );
   transform-origin: left;
   scale: var(--done) 1;
   transition: scale 0.9s var(--ease);

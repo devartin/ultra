@@ -25,6 +25,8 @@ import {
   Modal,
   Sheet,
   useKept,
+  chosenChat,
+  weigh,
 } from './shared'
 import { Glider, morph } from './motion'
 import Studio from './Studio'
@@ -48,17 +50,6 @@ const hints = {
   image: 'Describe a scene, its light and its mood',
   video: 'Describe one shot and how it moves',
   voice: 'Write what you want to hear',
-}
-function weigh(packs, library) {
-  const files = new Map()
-  let other = 0
-  for (const p of packs) {
-    if (!p.files) other += p.bytes
-    for (const f of p.files || [])
-      if (!library.some((l) => l.repo === f.repo && l.path === f.path))
-        files.set(f.repo + '/' + f.path, f.size)
-  }
-  return [...files.values()].reduce((a, b) => a + b, other)
 }
 function Welcome() {
   const { state, request, go } = useApp()
@@ -94,7 +85,11 @@ function Welcome() {
               <Icon />
               <b>{title}</b>
               <span>
-                {pack.ready ? 'Ready' : job ? Math.floor(job.progress * 100) + '%' : bytes(pack.bytes)}
+                {pack.ready
+                  ? 'Ready'
+                  : job
+                    ? Math.floor(job.progress * 100) + '%'
+                    : bytes(weigh([pack], state.library))}
               </span>
               {(on || pack.ready) && !job && <Check className="pop tick" />}
             </button>
@@ -145,7 +140,8 @@ function Home() {
     (mode === 'chat' && state.library.some(isChat)) ||
     (mode === 'image' && state.library.some(isImage)) ||
     makers(state.library, mode).length > 0
-  const fits = ready || pack.bytes <= state.system.disk
+  const missing = weigh([pack], state.library)
+  const fits = ready || missing <= state.system.disk
   const recent = useMemo(() => creations(state.jobs).slice(0, 10), [state.jobs])
   const [starting] = useState(() => !state.library.length)
   const fresh = starting && !recent.length
@@ -166,8 +162,7 @@ function Home() {
   }, [plan.mode, !text, text.length > 12])
   useEffect(() => {
     const chat = state.library.find(isChat)
-    if (mode === 'chat' && chat)
-      call('prepare', { model: JSON.parse(localStorage.getItem('chat') || '{}').model || '' })
+    if (mode === 'chat' && chat) call('prepare', { model: chosenChat().model || '' })
   }, [mode])
   const choice = (id) => {
     pinned.current = !!text
@@ -182,7 +177,11 @@ function Home() {
     choose(id)
   }
   const start = (extra) => {
-    const preset = mode === 'voice' && text.length > 1000 ? 'system' : undefined
+    const preset =
+      mode === 'voice' && text.length > 1000 && state.zonos.ready && !reader(state.library)
+        ? 'system'
+        : undefined
+
     type('')
     go(mode, { initial: plan.mode === mode ? plan.subject : text, run: true, preset, ...extra })
   }
@@ -242,16 +241,16 @@ function Home() {
           <span className="sub">
             {ready
               ? state.settings.web
-                ? `Runs on this ${machine}. Only Wikipedia searches leave it.`
+                ? `Runs on this ${machine}. Only Wikipedia searches and links you paste go online.`
                 : `Runs on this ${machine}. Nothing you type leaves it.`
               : !fits
-                ? `This needs ${bytes(pack.bytes)} of free space. This ${machine} has ${bytes(state.system.disk)}.`
+                ? `This needs ${bytes(missing)} of free space. This ${machine} has ${bytes(state.system.disk)}.`
                 : job
                   ? pack.name +
                     ' is on its way, ' +
                     Math.floor(job.progress * 100) +
                     '%. Go ahead, yours is next.'
-                  : `Ultra gets ${pack.name} first, ${bytes(pack.bytes)}, just this once.`}
+                  : `Ultra gets ${pack.name} first, ${bytes(missing)}, just this once.`}
           </span>
           {mode === 'listen' ? (
             <div className="row">
@@ -440,6 +439,8 @@ function App() {
       if (
         [
           'importModel',
+          'borrow',
+
           'removeModel',
           'removeJob',
           'removeJobs',
@@ -527,7 +528,7 @@ function App() {
     job = pending.find((j) => j.status === 'running')
 
   const showJob = (j, from) => {
-    if (j.mode === 'chat') return go('chat', { thread: j.thread, model: j.model })
+    if (j.mode === 'chat') return go('chat', { thread: j.thread })
     if (j.mode === 'listen') return go('listen', { job: j.id })
     const thumb = from?.querySelector('.thumb')
     if (thumb) thumb.style.viewTransitionName = 'piece'

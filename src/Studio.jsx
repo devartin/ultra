@@ -50,6 +50,10 @@ import {
   clean,
   call,
   ModelMark,
+  chosenChat,
+  fetching,
+  useEars,
+  weigh,
 } from './shared'
 import { Player, Glider, Wave, blocks, morph, reduced, rehypeWords, useFlow, useFollow } from './motion'
 import { useRich } from './rich'
@@ -92,10 +96,7 @@ export function Setup({ id }) {
         <ModelMark mode={p.mode} />
         <div>
           <b>{p.name}</b>
-          <div className="sub">
-            One-time download,{' '}
-            {p.bytes > 1e9 ? (p.bytes / 1e9).toFixed(2) + ' GB' : Math.ceil(p.bytes / 1e6) + ' MB'}
-          </div>
+          <div className="sub">One-time download, {bytes(weigh([p], state.library))}</div>
         </div>
       </div>
       {job ? (
@@ -223,13 +224,7 @@ function CopyBtn({ text }) {
     </IconBtn>
   )
 }
-const saved = (() => {
-  try {
-    return JSON.parse(localStorage.getItem('chat')) || {}
-  } catch {
-    return {}
-  }
-})()
+const saved = chosenChat()
 const remember = (values) => localStorage.setItem('chat', JSON.stringify(Object.assign(saved, values)))
 
 function Speak({ text }) {
@@ -341,7 +336,7 @@ const Threads = memo(function Threads({ list, thread, fresh }) {
           className="thread"
           key={j.thread}
           aria-current={j.thread === thread ? 'true' : undefined}
-          onClick={() => go('chat', { thread: j.thread, model: j.model })}
+          onClick={() => go('chat', { thread: j.thread })}
         >
           <b className="ellipsis">{j.title}</b>
           <span className="sub">{when(j.created)}</span>
@@ -350,7 +345,7 @@ const Threads = memo(function Threads({ list, thread, fresh }) {
     </nav>
   )
 })
-const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note, acts }) {
+const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note, getting, acts }) {
   const { state, go, request, confirm } = useApp()
   return (
     <div className={'exchange ' + (active(j) ? 'arriving' : '')}>
@@ -395,7 +390,7 @@ const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note,
         </div>
       ) : (
         <>
-          {j.status === 'queued' && j.waits ? (
+          {getting ? (
             <Fetching job={j} line="Then Ultra answers." />
           ) : (
             <span className="sub">{modelName(j.model)}</span>
@@ -435,7 +430,7 @@ const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note,
           {!finished(j) ? (
             <>
               {active(j) ? (
-                !j.text && !j.waits && !(j.steps?.at(-1)?.state === 'running') && <Wave text={note} />
+                !j.text && !getting && !(j.steps?.at(-1)?.state === 'running') && <Wave text={note} />
               ) : (
                 <Status job={j} />
               )}
@@ -511,7 +506,15 @@ const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note,
 function Chat() {
   const { state, request, go, opts, flash, confirm } = useApp()
   const models = state.library.filter(isChat)
-  const [pick, setModel] = useState(opts.model || saved.model || ''),
+  const ears = useEars()
+  const [pick, setModel] = useState(
+      () =>
+        opts.model ||
+        (saved.chosen &&
+          ((opts.thread && state.jobs.find((j) => j.thread === opts.thread && j.mode === 'chat')?.model) ||
+            saved.model)) ||
+        '',
+    ),
     [thread, select] = useKept(
       'thread',
       opts.thread ?? (opts.fresh || opts.run || opts.initial != null ? '' : undefined),
@@ -559,14 +562,14 @@ function Chat() {
     if (latest?.thread) select(latest.thread)
   }, [latest?.id])
   useEffect(
-    () => remember({ model: automatic ? '' : model, temperature, maxTokens, system, think, handy }),
-    [automatic, model, temperature, maxTokens, system, think, handy],
+    () => remember({ temperature, maxTokens, system, think, handy }),
+    [temperature, maxTokens, system, think, handy],
   )
   const conversations = useMemo(() => talks(state.jobs), [state.jobs])
   useEffect(() => {
     if (opts.run && opts.initial) send(opts.initial)
     if (opts.files?.length) attach(opts.files)
-    if (opts.talk) state.listen.ready ? converse(true) : go('listen')
+    if (opts.talk && ears()) converse(true)
   }, [])
   const painters = paintersIn(state.library)
   const plan = useMemo(() => {
@@ -582,10 +585,26 @@ function Chat() {
   }, [model])
   const need = { see: pics.some((p) => p.kind !== 'sound'), hear: pics.some((p) => p.kind === 'sound') }
   const able = bestChat(state.library, memory, need, model)
+  const suited = (job) => {
+    const wants = { see: job?.images?.length > 0, hear: job?.sounds?.length > 0 && !job.film }
+    const found = bestChat(state.library, memory, wants, pick)
+    const get = found ? undefined : starter('chat', memory, wants)
+    return { model: found || packKey(get), get }
+  }
+
   const can = senses(state.library, able)
   const wanted = able ? null : packList(state).find((p) => p.id === starter('chat', memory, need))
 
+  const needed = (mode) => packList(state).find((p) => p.id === starter(mode, memory))
+  const coming = (pack) => {
+    if (!pack) return ''
+    const job = state.jobs.find((j) => j.setupKey === pack.id && active(j))
+    return job
+      ? pack.name + ' is on its way, ' + Math.floor((job.progress || 0) * 100) + '%'
+      : 'Ultra gets ' + pack.name + ' first, ' + bytes(weigh([pack], state.library))
+  }
   const film = pics.some((p) => p.kind === 'video')
+
   const defaults = film
     ? 'What happens in this video?'
     : pics.some((p) => p.kind === 'sound')
@@ -636,6 +655,7 @@ function Chat() {
     select(typeof next === 'string' ? next : '')
     const id = await request('generate', {
       ...options,
+      ...suited(job),
       thread: typeof next === 'string' ? next : '',
       prompt: text.trim(),
       documents: job.documents,
@@ -646,6 +666,7 @@ function Chat() {
   async function say(text) {
     const id = await request('generate', {
       ...options,
+      ...suited(),
       think: false,
       maxTokens: 400,
       thread: latest?.thread || thread,
@@ -684,15 +705,22 @@ function Chat() {
   }
   const again = (job, more) =>
     once(async () => {
-      if (waiting || !models.length) return
+      if (waiting) return
+
       stick.current = true
-      const id = await request('generate', { ...options, ...more, prompt: job.prompt, replace: job.id })
+      const id = await request('generate', {
+        ...options,
+        ...suited(job),
+        ...more,
+        prompt: job.prompt,
+        replace: job.id,
+      })
       if (id) update(id)
     })
   const resend = (job, text) => once(() => branch(job, text))
   const send = (text) => once(() => deliver(text))
-  acts.current = { again, resend, revise, model }
-  const fresh = useCallback(() => go('chat', { model: acts.current.model, fresh: true }), [])
+  acts.current = { again, resend, revise, pick }
+  const fresh = useCallback(() => go('chat', { model: acts.current.pick, fresh: true }), [])
   const options = {
     mode: 'chat',
     preset: 'chat',
@@ -793,7 +821,10 @@ function Chat() {
               <select
                 value={automatic ? '' : model}
                 aria-label="Chat model"
-                onChange={(e) => setModel(e.target.value)}
+                onChange={(e) => {
+                  setModel(e.target.value)
+                  remember({ model: e.target.value, chosen: !!e.target.value })
+                }}
               >
                 <option value="">Automatic, {modelName(able || model)}</option>
                 {models.map((f) => (
@@ -828,7 +859,7 @@ function Chat() {
                       ` and their answers will be removed from this ${machine}.`,
                     async () => {
                       if ((await request('removeJobs', { ids: jobs.map((j) => j.id) })) !== false)
-                        go('chat', { model, fresh: true })
+                        go('chat', { model: pick, fresh: true })
                     },
                   )
                 }
@@ -839,7 +870,7 @@ function Chat() {
             {models.length > 0 && (
               <button
                 className="btn"
-                onClick={() => (state.listen.ready ? converse(true) : go('listen'))}
+                onClick={() => ears() && converse(true)}
                 title="Have a spoken conversation"
               >
                 <AudioLines />
@@ -919,8 +950,8 @@ function Chat() {
                       {role
                         ? role.text
                         : models.length
-                          ? `Ask, or drop in documents, data, pictures, sound or video. Everything stays on this ${machine}.`
-                          : `Ask anything. Ultra gets ${wanted?.name} first, ${bytes(wanted?.bytes || 0)}, and then answers. After that it works offline.`}
+                          ? `Ask, or drop in documents, data, pictures, sound or video. ${state.settings.web ? 'Only Wikipedia searches and links you paste go online.' : `Everything stays on this ${machine}.`}`
+                          : `Ask anything. ${coming(wanted)}, then answers. After that it works offline.`}
                     </p>
                     <div className="chips" role="group" aria-label="Role">
                       {roles.map((a) => (
@@ -956,6 +987,7 @@ function Chat() {
                     last={j === latest}
                     waiting={waiting}
                     revising={revising === j.id}
+                    getting={fetching(j, state.jobs)}
                     note={active(j) && !j.text ? progressNote(j, state.jobs).replace('…', '') : ''}
                     acts={acts}
                   />
@@ -1003,9 +1035,11 @@ function Chat() {
             onClick={async () => {
               const web = !state.settings.web
               if ((await request('settings', { web })) === false) return
+              if (web) setHandy(true)
+
               flash(
                 web
-                  ? 'Ultra now checks facts on Wikipedia. Only the search words leave this ' + machine + '.'
+                  ? 'Ultra can now check Wikipedia and open links you paste. Only those go online.'
                   : 'Ultra is back to answering from memory. Nothing leaves this ' + machine + '.',
               )
             }}
@@ -1060,9 +1094,7 @@ function Chat() {
             />
             {wanted && plan.mode === 'chat' && (draft || pics.length > 0) && (
               <div className="plan">
-                <b>
-                  Gets {wanted.name} first, {bytes(wanted.bytes)}, then answers
-                </b>
+                <b>{coming(wanted)}, then answers</b>
               </div>
             )}
             {plan.mode !== 'chat' && (
@@ -1070,10 +1102,17 @@ function Chat() {
                 <b>
                   {
                     {
-                      image: painters.length ? 'Makes a picture' : 'Gets a picture model, then makes it',
-                      video: 'Opens Video',
+                      image: painters.length
+                        ? 'Makes a picture'
+                        : coming(needed('image')) + ', then makes a picture',
+                      video: makers(state.library, 'video').length
+                        ? 'Opens Video'
+                        : 'Opens Video. ' + coming(needed('video')),
                       '3d': 'Opens 3D',
-                      voice: 'Reads it aloud',
+                      voice:
+                        reader(state.library) || state.zonos.ready
+                          ? 'Reads it aloud'
+                          : coming(needed('voice')) + ', then reads it aloud',
                     }[plan.mode]
                   }
                 </b>
@@ -1395,7 +1434,9 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
   ]
   const owned = {
     sd: available,
-    wan22: makers(state.library, 'video').map((m) => key(m.file)),
+    wan22: makers(state.library, 'video')
+      .filter((m) => !opts.alive || m.family.photo)
+      .map((m) => key(m.file)),
     speech: speakers(state.library)
       .map(key)
       .filter((m) => !isSong(m)),
@@ -1435,7 +1476,7 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
         ? models.find((s) => /svd|stable.video.diffusion/i.test(s))
         : models[0]
   const need = owned ? !models.length : large ? !target && !pack.ready : pack && !pack.ready
-  const gets = !!need && !!pack && !large && !external && pack.bytes <= state.system.disk
+  const gets = !!need && !!pack && !large && !external && weigh([pack], state.library) <= state.system.disk
   const model = models.includes(choice) ? choice : target || (gets ? packKey(pack.id) : '')
   const family = ['sd', 'wan22'].includes(preset)
     ? familyOf(state.library.find((f) => key(f) === model) || pack?.files?.[0] || { repo: '', path: '' })
@@ -1465,7 +1506,7 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
     return () => {
       live = false
     }
-  }, [model, working])
+  }, [model, models.includes(model), working])
   const [style, setStyle] = useKept(preset + '.style', undefined, ''),
     [length, setLength] = useKept(preset + '.length', undefined, 'Short')
   const voices = song
@@ -1539,7 +1580,7 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
     return request('generate', {
       mode: page,
       preset,
-      prompt,
+      prompt: source ? '' : prompt,
       model,
       ostris,
       lcm,
@@ -1580,6 +1621,9 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
       steps: family ? config.steps : Math.max(20, config.steps),
       guidance: config.guidance,
       seed: -1,
+      look,
+      styleFile: styles.includes(styleFile) ? styleFile : undefined,
+      strength,
       ...parts,
     })
     if (!id) return
@@ -1623,7 +1667,7 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
   return (
     <div className="workspace">
       <div className="canvas">
-        {need && !job ? (
+        {need && !active(shown) && !job ? (
           <Setup id={pack.id} />
         ) : painting ? (
           <Paint
@@ -1779,10 +1823,10 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
           </button>
         ) : (
           <button className="btn primary big" disabled={!enabled} onClick={submit}>
-            {gets
-              ? 'Get it and make this'
-              : active(shown)
-                ? 'Add to queue'
+            {active(shown)
+              ? 'Add to queue'
+              : gets
+                ? 'Get it and make this'
                 : preset === 'cutout'
                   ? 'Remove background'
                   : preset === 'enlarge'
@@ -1879,7 +1923,7 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
         )}
         {system && !voices.length && (
           <p className="hint">
-            No system voices were found. Install eSpeak NG, or choose ZONOS3-Mini above for natural speech.
+            No system voices were found. Install eSpeak NG, or choose Natural voices above.
           </p>
         )}
         {song && (
@@ -2094,7 +2138,19 @@ export default function Studio() {
     lyrics = useKept(page + '.lyrics', undefined, '')
   const choices = presets[page]
   const usual = page === 'voice' && state.zonos.ready && !reader(state.library) ? 'zonos' : choices?.[0][0]
-  const special = ['cutout', 'enlarge', 'song', 'custom', 'video', '4d']
+  const special = [
+    'cutout',
+    'enlarge',
+    'song',
+    'custom',
+    'video',
+    '4d',
+    'minimax',
+    'image',
+    'pan2',
+    'trellis',
+    '3d',
+  ]
   const [preset, setPreset] = useKept(
     page + '.engine',
     opts.preset ||

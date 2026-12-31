@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { IconBtn, active, call, clean, useApp } from './shared'
+import { IconBtn, active, call, clean, fetching, useApp } from './shared'
+import { Fetching } from './Steps'
 import { bytesOf, loudness, useRecorder } from './sound'
 import { hush, plain, play, utter as speak } from './attach'
 import { reader } from '../backend/catalog.mjs'
@@ -9,6 +10,7 @@ import { split } from '../backend/sound.mjs'
 const words = { listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', paused: 'Paused' }
 
 export default function Talk({ ask, halt, job, close }) {
+  const { state } = useApp()
   const voice = reader(useApp().state.library)
   const [phase, setPhase] = useState('listening'),
     [said, hear] = useState(''),
@@ -199,7 +201,9 @@ export default function Talk({ ask, halt, job, close }) {
         </span>
       </button>
       <div className="caption">
-        {problem ? (
+        {fetching(job, state.jobs) ? (
+          <Fetching job={job} line="Then Ultra answers." />
+        ) : problem ? (
           <p>{problem}</p>
         ) : phase === 'speaking' && line.text ? (
           <p>
@@ -211,7 +215,10 @@ export default function Talk({ ask, halt, job, close }) {
         )}
       </div>
       <span className="sub">
-        Press space to interrupt, and escape to finish. Everything stays on your computer.
+        Press space to interrupt, and escape to finish.
+        {state.settings.web
+          ? ' Only Wikipedia searches and links you paste go online.'
+          : ' Everything stays on your computer.'}
       </span>
     </div>
   )

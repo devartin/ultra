@@ -21,17 +21,20 @@ electronFuses:
 win:
   icon: output/icon.png
   target: [nsis, zip]
-  artifactName: Ultra-${version}-windows-x64.${ext}
+  artifactName: Ultra-windows-portable.${ext}
 nsis:
-  oneClick: false
-  allowToChangeInstallationDirectory: true
-  artifactName: Ultra-${version}-windows-x64-setup.${ext}
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  artifactName: Ultra-windows.${ext}
 linux:
   executableName: ultra
   icon: output/icon.png
   category: AudioVideo
   synopsis: Local AI studio for text, images, video, speech and 3D
   target: [AppImage, deb]
-  artifactName: Ultra-${version}-linux-x64.${ext}
+  artifactName: Ultra-linux.${ext}
 deb:
   recommends: [espeak-ng]

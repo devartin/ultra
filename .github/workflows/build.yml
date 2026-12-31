@@ -51,6 +51,12 @@ jobs:
       - run: npm ci
       - run: npm run vendor
       - run: npm run build
+      - uses: actions/cache@v6
+        if: runner.os == 'macOS'
+        with:
+          path: output/sd/made
+          key: sd-mac-${{ hashFiles('scripts/sd.mjs') }}
+      - run: node scripts/sd.mjs
       - run: node node_modules/electron/install.js
       - name: Run the newest models on Linux
         if: runner.os == 'Linux'
@@ -95,7 +101,23 @@ jobs:
           key: zonos-${{ matrix.name }}-${{ hashFiles('backend/zonos/*.mjs', 'backend/zonos/*.cpp') }}
       - name: Build the speech engine
         run: node backend/zonos/build.mjs
+      - uses: actions/cache@v6
+        if: runner.os == 'macOS'
+        with:
+          path: output/sd/made
+          key: sd-mac-${{ hashFiles('scripts/sd.mjs') }}
+      - name: Build the picture engine for older Macs
+        run: node scripts/sd.mjs
       - run: npm run dist
+      - name: Add checksums
+        shell: bash
+        run: |
+          cd release
+          shopt -s nullglob
+          for file in Ultra-*.dmg Ultra-*.exe Ultra-*.zip Ultra-*.AppImage Ultra-*.deb; do
+            openssl dgst -sha256 -r "$file" | sed 's/ \*/  /'
+          done > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Draw both looks of the Mac icon
         if: runner.os == 'macOS'
         run: |
@@ -105,24 +127,67 @@ jobs:
             "$tool" output/Ultra.icon --export-image --output-file "output/smoke/icon-$look.png" --platform macOS --rendition $look --width 512 --height 512 --scale 1 || true
           done
           xcrun assetutil --info output/adaptive/Assets.car | grep -E 'Appearance|"Name"|AssetType' | sort | uniq -c
-      - name: Install and test on Windows
+      - name: Install with one line and test on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Start-Process (Get-Item release/*-setup.exe).FullName -ArgumentList '/S' -Wait
-          $program = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter Ultra.exe | Select-Object -First 1).FullName
+          $env:ULTRA_FROM = 'file:///' + (Resolve-Path release).Path.Replace('\', '/')
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          Start-Sleep 10
+          $open = Get-Process Ultra -ErrorAction SilentlyContinue | Where-Object Path | Select-Object -First 1
+          if (-not $open) { throw 'Ultra did not open after installing.' }
+          $program = $open.Path
+          Write-Host "Opened $program"
+          Stop-Process -Name Ultra -Force
           node scripts/smoke.mjs $program --full --deep
-      - name: Install and test on Linux
+      - name: Install with one line and test on Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb espeak-ng ./release/*.deb
-          xvfb-run -a -s '-screen 0 1440x1000x24' node scripts/smoke.mjs /opt/Ultra/ultra --full --deep
-      - name: Install and test on Mac
+          sudo apt-get install -yq xvfb
+          Xvfb :99 -screen 0 1440x1000x24 >/dev/null 2>&1 &
+          export DISPLAY=:99 ULTRA_FROM="file://$PWD/release"
+          sleep 2
+          cat install.sh | sh
+          sleep 10
+          pgrep -f /opt/Ultra/ultra >/dev/null || { echo 'Ultra did not open after installing.'; exit 1; }
+          pkill -f /opt/Ultra/ultra
+          sleep 2
+          node scripts/smoke.mjs /opt/Ultra/ultra --full --deep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cat install.sh | ULTRA_PORTABLE=1 sh
+          sleep 10
+          pgrep -f ultra-studio/ultra >/dev/null || { echo 'The portable copy did not open.'; exit 1; }
+          pkill -f ultra-studio/ultra
+          cat "$HOME/.local/share/applications/ultra.desktop"
+      - name: Move to Applications from the disk image
         if: runner.os == 'macOS'
         run: |
-          hdiutil attach -nobrowse -mountpoint /tmp/ultra release/*.dmg
-          ditto /tmp/ultra/Ultra.app /Applications/Ultra.app
+          hdiutil attach -nobrowse -mountpoint /tmp/ultra release/Ultra-mac.dmg
+          cat > move.mjs <<'END'
+          import { _electron } from 'playwright-core'
+          const app = await _electron.launch({
+            executablePath: '/tmp/ultra/Ultra.app/Contents/MacOS/Ultra',
+            env: { ...process.env, ULTRA_TEST_ROOT: '/tmp/moved' },
+          })
+          await app.firstWindow()
+          await app.evaluate(({ app }) => app.moveToApplicationsFolder()).catch(() => {})
+          setTimeout(() => process.exit(), 6000)
+          END
+          node move.mjs
+          test -d /Applications/Ultra.app
+          pkill -x Ultra || true
+          sleep 2
+          rm -rf /Applications/Ultra.app move.mjs
+          hdiutil detach -force /tmp/ultra
+      - name: Install with one line and test on Mac
+        if: runner.os == 'macOS'
+        run: |
+          cat install.sh | ULTRA_FROM="file://$PWD/release" sh
+          sleep 10
+          pgrep -x Ultra >/dev/null || { echo 'Ultra did not open after installing.'; exit 1; }
+          pkill -x Ultra
+          sleep 2
           node scripts/smoke.mjs /Applications/Ultra.app/Contents/MacOS/Ultra --full --deep
       - uses: actions/upload-artifact@v7
         if: always()
@@ -139,3 +204,39 @@ jobs:
             release/*.AppImage
             release/*.deb
           if-no-files-found: error
+  older-macs:
+    needs: package
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v7
+        with:
+          name: ultra-mac
+          path: release
+      - name: Install with one line and test
+        run: |
+          cd release
+          openssl dgst -sha256 -r Ultra-mac.dmg | sed 's/ \*/  /' > SHA256SUMS.txt
+          cd ..
+          cat install.sh | ULTRA_FROM="file://$PWD/release" sh
+          sleep 10
+          pgrep -x Ultra >/dev/null || { echo 'Ultra did not open after installing.'; exit 1; }
+          pkill -x Ultra
+          sleep 2
+          node scripts/smoke.mjs /Applications/Ultra.app/Contents/MacOS/Ultra --full --deep
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-${{ matrix.os }}
+          path: output/smoke/*.png

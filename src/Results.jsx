@@ -29,6 +29,7 @@ import {
   progressNote,
   remaining,
   when,
+  fetching,
 } from './shared'
 import { Developing, Glider, Percent, Player, Reveal, Wave } from './motion'
 import { Fetching } from './Steps'
@@ -83,7 +84,7 @@ export function Result({ job, showPrompt = false, reusePrompt, change }) {
   return (
     <div className={'result stack ' + (job.preset === 'cutout' ? 'clear' : '')} data-gel={job.mode}>
       {showPrompt && <p className="selectable">{job.prompt || job.title}</p>}
-      {active(job) && job.waits && job.status === 'queued' ? (
+      {fetching(job, state.jobs) ? (
         <div className="developing">
           <Developing mode={job.mode} progress={0} width={job.width} height={job.height} />
           <Fetching job={job} />
@@ -284,7 +285,11 @@ export function Queue() {
   const retry = (j) =>
     j.mode === 'setup'
       ? request('setup', { id: j.idType, repo: j.repo, path: j.path, paths: j.paths, extension: j.extension })
-      : go(j.mode, { ...j, input: undefined, initial: j.prompt })
+      : j.mode === 'listen'
+        ? go('listen', { job: j.id })
+        : j.mode === 'chat'
+          ? go('chat', { thread: j.thread })
+          : go(j.mode, { ...j, input: undefined, initial: j.prompt })
   const row = (j) => (
     <div className="modelrow" key={j.id}>
       {j.mode === 'setup' ? (

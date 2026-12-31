@@ -581,8 +581,8 @@ export function Settings() {
           </div>
           <p>
             Everything runs on this {machine}. Ultra uses the internet to search and download models, and to
-            look things up on Wikipedia if you switch that on. A workflow engine you connect receives what you
-            send to it.
+            look things up on Wikipedia or open links you paste, if you switch that on. A workflow engine you
+            connect receives what you send to it.
           </p>
           <div className="row">
             {['models', 'outputs'].map((folder) => (

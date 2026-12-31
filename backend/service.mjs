@@ -356,7 +356,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       done += file.size || 0
     }
   }
-  async function setup({ id, repo, path, paths, extension }) {
+  async function setup({ id, repo, path, paths, extension }, forRequest = false) {
     const family = id === 'files' && paths?.length === 1 ? familyOf({ repo, path: paths[0] }) : undefined
     if (id === 'file') [id, paths] = ['files', [path]]
     if (
@@ -386,9 +386,12 @@ export function createService(root, notify, { compute, memory: memorySize = tota
     const setupKey = id === 'files' ? filesKey(repo, paths) : id === 'extension' ? extension : id
     const lane = pack || id === 'files' ? 'download' : 'setup'
     const pending = queue.jobs.find((j) => j.setupKey === setupKey && active(j))
-    if (pending) return pending.id
+    if (pending) {
+      if (!forRequest) pending.forRequest = false
+      return pending.id
+    }
     return queue.add(
-      { mode: 'setup', lane, title, setupKey, idType: id, repo, paths, extension },
+      { mode: 'setup', forRequest, lane, title, setupKey, idType: id, repo, paths, extension },
       async (ctx) => {
         const args = { ...ctx, root, hub, port: settings.comfy, extension }
         if (id === 'mesh') await (await mesh()).setupMesh(args)
@@ -422,7 +425,15 @@ export function createService(root, notify, { compute, memory: memorySize = tota
     )
   }
   const heard = /^\.(wav|mp3|m4a|flac|aiff?|ogg|opus|webm|mp4|mov|mkv|m4v|aac|wma|avi)$/
-  async function recording({ input, path }) {
+  async function recording({ input, path, again }) {
+    const before = again && queue.jobs.find((j) => j.id === again && j.mode === 'listen' && !active(j))
+    if (before) {
+      const kept = before.source ? join(root, 'outputs', before.id, before.source) : before.origin
+      if (!(await lstat(kept).catch(() => null))?.isFile())
+        throw new Error('That recording is no longer here. Choose it again.')
+      return { name: before.title, ext: extname(kept).toLowerCase(), path: kept, before }
+    }
+
     const name = basename(String(input?.name || path || ''))
     const ext = extname(name).toLowerCase()
     if (!heard.test(ext)) throw new Error('Choose an audio or video file, such as MP3, WAV, M4A or MP4.')
@@ -609,7 +620,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       const ready = found
         ? found.files.every((f) => library.some((a) => key(a) === key(f) && a.size === f.size))
         : await inspectOne(d.get)
-      if (!ready) opts.waits = await setup({ id: d.get })
+      if (!ready) opts.waits = await setup({ id: d.get }, true)
     }
     const id = randomUUID()
     const folder = join(root, 'outputs', id)
@@ -619,6 +630,16 @@ export function createService(root, notify, { compute, memory: memorySize = tota
         await writeFile(join(folder, name), pictures[i].data)
       for (const [i, name] of (opts.sounds || []).entries())
         await writeFile(join(folder, name), noises[i].data)
+    }
+    if (mode === 'listen') {
+      if (input.data || input.before?.source) {
+        opts.source = 'source' + input.ext
+        await mkdir(folder, { recursive: true, mode: 0o700 })
+        const place = join(folder, opts.source)
+        if (input.data) await writeFile(place, input.data)
+        else await cp(input.path, place, { mode: constants.COPYFILE_FICLONE })
+        input = { name: input.name, ext: input.ext, before: input.before }
+      } else opts.origin = input.path
     }
     const task = async (ctx) => {
       const args = { ...opts, ...ctx, root, input, mask, library: await hub.list() }
@@ -821,8 +842,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       if (mode === 'listen') {
         const name = 'source' + input.ext
         const place = join(ctx.outputDir, name)
-        if (input.data) await writeFile(place, input.data)
-        else await cp(input.path, place, { mode: constants.COPYFILE_FICLONE })
+        if (!opts.source) await cp(opts.origin, place, { mode: constants.COPYFILE_FICLONE })
         const result = await transcribe({ root, path: place, language: opts.language, ...ctx })
         if (!result.text) throw new Error('No speech was found in this recording.')
         await writeFile(join(ctx.outputDir, 'transcript.txt'), paragraphs(result.parts))
@@ -867,7 +887,9 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       return { files, ...(rewritten ? { prompt: rewritten } : {}) }
     }
     try {
-      return queue.add({ ...opts, id, title, thread, hasInput: !!input }, task)
+      queue.add({ ...opts, id, title, thread, hasInput: !!input }, task)
+      if (input?.before) await removeJobs([input.before.id])
+      return id
     } catch (error) {
       await rm(folder, { recursive: true, force: true })
       throw error
@@ -908,11 +930,18 @@ export function createService(root, notify, { compute, memory: memorySize = tota
   }
   const handlers = {
     inspect,
-    setup,
+    setup: (d) => setup(d),
+
     generate,
     search: ({ query, task, sort }) => hub.search({ query, task, sort, token }),
     repo: ({ repo }) => hub.details({ repo, token }),
-    cancel: ({ id }) => queue.cancel(id),
+    cancel({ id }) {
+      const job = queue.jobs.find((j) => j.id === id)
+      queue.cancel(id)
+      const carrier = job?.status === 'cancelled' && queue.jobs.find((j) => j.id === job.waits)
+      if (carrier?.forRequest && !queue.jobs.some((j) => j.waits === carrier.id && active(j)))
+        queue.cancel(carrier.id)
+    },
     removeJob: ({ id }) => removeJobs([id]),
     removeJobs: ({ ids }) => removeJobs(ids),
     addDocument: (file) => documents.add(file),

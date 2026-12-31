@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Copy, Download, FileAudio, MessageSquare, Mic, Square, Subtitles, Trash2 } from 'lucide-react'
+import {
+  Copy,
+  Download,
+  FileAudio,
+  MessageSquare,
+  Mic,
+  RotateCcw,
+  Square,
+  Subtitles,
+  Trash2,
+} from 'lucide-react'
 import {
   Header,
   IconBtn,
@@ -13,6 +23,8 @@ import {
   remaining,
   studio,
   useApp,
+  fetching,
+  useEars,
 } from './shared'
 import { Percent, Player, Wave, morph } from './motion'
 import { Fetching } from './Steps'
@@ -161,7 +173,7 @@ export default function Listen() {
     tick(Math.floor((now - began.current) / 1000))
   }, keep)
   const past = state.jobs
-    .filter((j) => j.mode === 'listen' && (active(j) || j.status === 'done'))
+    .filter((j) => j.mode === 'listen' && (active(j) || j.status === 'done' || j.source))
     .slice(0, 30)
   const job = state.jobs.find((j) => j.id === chosen) || past[0]
   const ready = state.listen.ready
@@ -172,6 +184,16 @@ export default function Listen() {
       language,
       input: { name: file.name, ...(data ? { data } : {}) },
       path: data ? undefined : window.ultra.pathFor(file),
+      get: ready ? undefined : 'listen',
+    })
+    if (id) choose(id)
+  }
+  async function retry(job) {
+    const id = await request('generate', {
+      mode: 'listen',
+      preset: 'whisper',
+      language: job.language || '',
+      again: job.id,
       get: ready ? undefined : 'listen',
     })
     if (id) choose(id)
@@ -230,7 +252,7 @@ export default function Listen() {
               </div>
               <strong className="percent">{clock(seconds)}</strong>
             </div>
-          ) : job && active(job) && job.waits && job.status === 'queued' ? (
+          ) : fetching(job, state.jobs) ? (
             <div className="recording">
               <Fetching job={job} line="Then Ultra writes it down." />
             </div>
@@ -251,7 +273,18 @@ export default function Listen() {
               </div>
             </div>
           ) : job?.status === 'failed' || job?.status === 'cancelled' ? (
-            <p className="error">{job.message}</p>
+            <div className="recording">
+              <p className="error">{job.message}</p>
+              {(job.source || job.origin) && (
+                <div className="row">
+                  <button className="btn primary" onClick={() => retry(job)}>
+                    <RotateCcw />
+                    Try again
+                  </button>
+                  {job.source && <span className="sub">Your recording is safe.</span>}
+                </div>
+              )}
+            </div>
           ) : job ? (
             <Transcript key={job.id} job={job} />
           ) : (
@@ -310,12 +343,14 @@ export default function Listen() {
 }
 
 export function Dictate({ onText }) {
-  const { state, go, flash } = useApp()
+  const { flash } = useApp()
+  const ears = useEars()
   const [busy, set] = useState(false)
   const ring = useRef(null)
   const recorder = useRecorder((level) => ring.current?.style.setProperty('--level', loudness(level)))
   async function toggle() {
-    if (!state.listen.ready) return go('listen')
+    if (!recorder.on && !ears()) return
+
     try {
       if (!recorder.on) return await recorder.start()
       const blob = await recorder.stop()

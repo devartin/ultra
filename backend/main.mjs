@@ -17,7 +17,7 @@ import {
 import { join, basename, extname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, lstat } from 'node:fs/promises'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createService, port } from './service.mjs'
 import { compute } from './sealed.mjs'
@@ -49,7 +49,33 @@ else
       )
       app.exit(1)
     })
+async function settled() {
+  if (!mac || !app.isPackaged || process.env.ULTRA_TEST_ROOT || app.isInApplicationsFolder()) return true
+  const asked = join(root, 'stay')
+  if (existsSync(asked)) return true
+  const { response } = await dialog.showMessageBox({
+    message: 'Move Ultra to your Applications folder?',
+    detail: 'You can then find it with your other apps, and throw away the download.',
+    buttons: ['Move to Applications', 'Not now'],
+    defaultId: 0,
+    cancelId: 1,
+  })
+  if (response === 0)
+    try {
+      return !app.moveToApplicationsFolder({ conflictHandler: (kind) => kind === 'exists' })
+    } catch (error) {
+      dialog.showErrorBox(
+        'Ultra could not move itself',
+        'Drag it to Applications in Finder.\n\n' + error.message,
+      )
+    }
+  mkdirSync(root, { recursive: true })
+  writeFileSync(asked, '')
+  return true
+}
 async function start() {
+  if (!(await settled())) return
+
   const index = join(import.meta.dirname, '../dist/index.html')
   const home = pathToFileURL(index).href
   session.defaultSession.setProxy({ proxyRules: 'socks5://127.0.0.1:9', proxyBypassRules: '<-loopback>' })
@@ -278,7 +304,17 @@ async function start() {
     async link({ project, repo, kind }) {
       if (kind === 'source') return shell.openExternal(source)
       if (kind === 'issues') return shell.openExternal(source + '/issues')
-      if (kind === 'release') return shell.openExternal(source + '/releases/latest')
+      if (kind === 'release') {
+        const file = mac
+          ? 'mac.dmg'
+          : windows
+            ? 'windows.exe'
+            : process.env.APPIMAGE
+              ? 'linux.AppImage'
+              : 'linux.deb'
+        return shell.openExternal(source + '/releases/latest/download/Ultra-' + file)
+      }
+
       const p = projects.find((p) => p.id === project)
       if (kind === 'episode') return shell.openExternal(videoUrl)
       if (kind === 'hub' && /^[\w.-]+\/[\w.-]+$/.test(repo))

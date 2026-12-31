@@ -57,10 +57,11 @@ export function Roll({ text, still }) {
   )
 }
 const brief = (text) => (/^[^\n]{1,34}$/.test(text || '') ? text : '')
-function Step({ step: s, still }) {
+function Step({ step: s, still, live }) {
   const { request } = useApp()
   const { Icon, gel, doing, done } = kinds[s.tool] || kinds.run_code
-  const running = s.state === 'running'
+  const running = live && s.state === 'running'
+  const cut = !live && s.state === 'running'
   const links = s.links || []
   const works = ['run_code', 'ask_table'].includes(s.tool)
   const result = works && s.state === 'done' && brief(s.output)
@@ -72,7 +73,9 @@ function Step({ step: s, still }) {
       {running ? (
         <Wave text={doing(s).slice(0, 60)} />
       ) : (
-        <span className="what">{s.state === 'failed' ? 'Tried, and moved on' : done(s)}</span>
+        <span className="what">
+          {cut ? 'Stopped' : s.state === 'failed' ? 'Tried, and moved on' : done(s)}
+        </span>
       )}
       {result && (
         <strong>
@@ -82,7 +85,7 @@ function Step({ step: s, still }) {
     </>
   )
   return (
-    <li className={'step ' + s.state + (still ? ' still' : '')} data-gel={gel}>
+    <li className={'step ' + (cut ? 'failed' : s.state) + (still ? ' still' : '')} data-gel={gel}>
       {works && !running && !(s.tool === 'ask_table' && result) ? (
         <details>
           <summary>
@@ -97,7 +100,7 @@ function Step({ step: s, still }) {
           {head}
           {links.map((link) => (
             <button key={link.url} className="page" onClick={() => request('read', { url: link.url })}>
-              {link.title} <ArrowUpRight />
+              <span className="ellipsis">{link.title}</span> <ArrowUpRight />
             </button>
           ))}
           {!running && !links.length && !works && s.tool !== 'make_picture' && s.output && (
@@ -114,7 +117,7 @@ export function Steps({ list, live }) {
   return (
     <ol className="steps" aria-label="What Ultra did">
       {list.map((step, i) => (
-        <Step key={i} step={step} still={still} />
+        <Step key={i} step={step} still={still} live={live} />
       ))}
     </ol>
   )

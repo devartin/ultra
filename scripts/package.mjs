@@ -33,7 +33,7 @@ const name = 'Ultra'
 const identifier = 'local.ultra.studio'
 const version = pkg.version
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a numeric major.minor.patch version.')
-const stem = name + '-' + version + '-mac-arm64'
+const stem = name + '-mac'
 const run = (file, ...args) => execFileSync(file, args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim()
 const node = (script) => execFileSync(process.execPath, [script], { cwd: root, stdio: 'inherit' })
 if (!existsSync(join(electron, 'Electron.app'))) node('node_modules/electron/install.js')
@@ -58,12 +58,27 @@ for (const file of [
   'vendor/llama/llama-server',
   'vendor/llama/LICENSE',
   'vendor/sd/sd-cli',
-  'vendor/sd/libstable-diffusion.dylib',
+
   'vendor/sd/LICENSE',
   'vendor/uv/uv',
   'vendor/uv/LICENSE-MIT',
 ]) {
   if (!existsSync(join(root, file))) throw new Error('Missing ' + file + '. See docs/BUILD.md.')
+}
+
+const later = (a, b) => (a.localeCompare(b, undefined, { numeric: true }) > 0 ? a : b)
+const natives = ['vendor/llama', 'vendor/sd', 'vendor/uv', 'backend/zonos/bin'].flatMap((folder) =>
+  readdirSync(join(root, folder))
+    .filter((file) => !/\.txt$|^LICENSE|^\./.test(file))
+    .map((file) => join(root, folder, file)),
+)
+const oldest = natives.reduce((floor, file) => {
+  const found = /minos (\d+\.\d+)/.exec(run('otool', '-arch', 'arm64', '-l', file))?.[1]
+  return found ? later(floor, found) : floor
+}, '14.0')
+if (oldest !== '14.0') {
+  if (process.env.CI) throw new Error('An engine needs macOS ' + oldest + '. Run node scripts/sd.mjs first.')
+  console.log('This build needs macOS ' + oldest + '. Run node scripts/sd.mjs to support macOS 14.')
 }
 
 function brand(bundle, executable, id, main = false) {
@@ -81,7 +96,7 @@ function brand(bundle, executable, id, main = false) {
     Object.assign(fields, {
       CFBundleIconFile: 'Ultra.icns',
       ...(existsSync(adaptive) ? { CFBundleIconName: 'Ultra' } : {}),
-      LSMinimumSystemVersion: '26.0',
+      LSMinimumSystemVersion: oldest,
       NSMicrophoneUsageDescription:
         'Ultra listens when you dictate, record or talk. Sound stays on this Mac.',
       LSApplicationCategoryType: 'public.app-category.productivity',

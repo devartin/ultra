@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Square } from 'lucide-react'
-import { active, call, finished, key } from './shared'
+import { active, call, chosenChat, finished, key } from './shared'
 import { Reply } from './Studio'
 import { Steps } from './Steps'
 import { Wave } from './motion'
@@ -15,8 +15,9 @@ export default function Quick() {
     [problem, warn] = useState('')
   const box = useRef(null),
     id = useRef('')
-  const saved = JSON.parse(localStorage.getItem('chat') || '{}')
-  const model = models.includes(saved.model) ? saved.model : models[0]
+  const picked = chosenChat().model
+  const model = models.includes(picked) ? picked : ''
+
   const plan = route(text)
   useEffect(() => {
     const load = () => call('inspect').then((s) => setModels(s.library.filter(isChat).map(key)))
@@ -42,15 +43,18 @@ export default function Quick() {
     }
   }, [])
   useEffect(() => {
-    if (model) call('prepare', { model })
-  }, [model])
+    if (models.length) call('prepare', { model })
+  }, [model, models.length])
   async function send() {
     const ask = text.trim()
     if (!ask) return
     warn('')
-    if (plan.mode !== 'chat') {
+    if (plan.mode !== 'chat' || !models.length) {
       type('')
-      return call('quickOpen', { page: plan.mode, opts: { initial: plan.subject, run: true } })
+      return call('quickOpen', {
+        page: plan.mode,
+        opts: { initial: plan.mode === 'chat' ? ask : plan.subject, run: true },
+      })
     }
     try {
       setJob({ status: 'queued', prompt: ask })
@@ -75,9 +79,7 @@ export default function Quick() {
           autoFocus
           aria-label="Ask Ultra"
           value={text}
-          placeholder={
-            models.length ? 'Ask, or describe something to make' : 'Download a chat model in Ultra first'
-          }
+          placeholder={'Ask, or describe something to make'}
           onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') call('quickHide')

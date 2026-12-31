@@ -72,7 +72,7 @@ export const finished = (j) =>
 export function progressNote(job, jobs) {
   if (job.status !== 'queued') return job.message
   const carrier = job.waits && jobs.find((j) => j.id === job.waits)
-  if (carrier) return 'Getting ' + carrier.title + ' first'
+  if (active(carrier)) return 'Getting ' + carrier.title + ' first'
 
   const lane = (j) => (j.mode === 'setup' ? j.lane || 'setup' : 'generation')
   const ahead = jobs.find((j) => j.status === 'running' && lane(j) === lane(job))
@@ -82,6 +82,42 @@ export function remaining(job) {
   if (job.status !== 'running' || !(job.progress > 0.12 && job.progress < 0.97)) return ''
   const left = ((Date.now() - job.started) / job.progress) * (1 - job.progress)
   return left < 50000 ? 'Under a minute left' : 'About ' + Math.ceil(left / 60000) + ' min left'
+}
+export function weigh(packs, library) {
+  const files = new Map()
+  let other = 0
+  for (const p of packs) {
+    if (!p.files) other += p.bytes
+    for (const f of p.files || [])
+      if (!library.some((l) => l.repo === f.repo && l.path === f.path))
+        files.set(f.repo + '/' + f.path, f.size)
+  }
+  return [...files.values()].reduce((a, b) => a + b, other)
+}
+export const chosenChat = () => {
+  try {
+    const kept = JSON.parse(localStorage.getItem('chat')) || {}
+    return kept.chosen ? kept : { ...kept, model: '' }
+  } catch {
+    return {}
+  }
+}
+export const fetching = (job, jobs) =>
+  job?.status === 'queued' && !!job.waits && active(jobs.find((j) => j.id === job.waits))
+export function useEars() {
+  const { state, download, flash } = useApp()
+  return () => {
+    if (state.listen.ready) return true
+    const job = state.jobs.find((j) => j.setupKey === 'listen' && active(j))
+    if (job)
+      flash(
+        'Ultra is still getting ready to listen, ' +
+          Math.floor((job.progress || 0) * 100) +
+          '%. Try again soon.',
+      )
+    else download(packList(state).find((p) => p.id === 'listen'))
+    return false
+  }
 }
 export const studio = (id) => pages.find((m) => m[0] === id)
 export const media = (job, name = job.files?.[0]) =>
@@ -309,6 +345,7 @@ export function Modal({ title, close, children, className = '' }) {
   useEffect(() => {
     const previous = document.activeElement
     const handler = (e) => {
+      if ([...document.querySelectorAll('.shade')].at(-1) !== box.current?.parentElement) return
       if (e.key === 'Escape') close()
 
       if (e.key === 'Tab') {
