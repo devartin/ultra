@@ -89,6 +89,16 @@ await step('first run', async () => {
   if (kits.length !== 5) throw new Error('Expected five studios to choose from')
   return (await page.locator('.welcome .primary').innerText()).replace(/\s+/g, ' ')
 })
+await step('home follows the words', async () => {
+  const box = page.locator('.hero textarea')
+  await page.getByRole('tab', { name: 'Voice' }).click()
+  await box.pressSequentially('draw a yellow star')
+  await page.locator('.gels [aria-selected=true]', { hasText: 'Image' }).waitFor()
+  await box.fill('')
+  await box.pressSequentially('why is the sky blue?')
+  await page.locator('.gels [aria-selected=true]', { hasText: 'Chat' }).waitFor()
+  await box.fill('')
+})
 await step('model download', async () => {
   await go('Models')
   await page.getByLabel('Search models').fill('https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF')

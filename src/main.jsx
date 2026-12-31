@@ -144,7 +144,7 @@ function Home() {
       call('prepare', { model: JSON.parse(localStorage.getItem('chat') || '{}').model || key(chat) })
   }, [mode])
   const choice = (id) => {
-    pinned.current = true
+    pinned.current = !!text
     pick(id)
   }
   const pick = (id) => {
