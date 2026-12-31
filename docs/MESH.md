@@ -14,11 +14,11 @@ Choose **TripoSR** in Ultra's 3D workspace. Install it once, then select a PNG, 
 
 The Apple Silicon build includes the installer. The initial download is roughly 520 MB with a fresh cache. Allow about 1 GB of free space for the environment, models and cache.
 
-| Component | Purpose | Location under Ultra's data folder |
-| --- | --- | --- |
-| [TripoSR ONNX](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx/tree/01b2f1add36601f964a89fd8a3159919ced4aa40) | 436 MB int8 encoder and field decoder | `models/fernandotonon/QtMeshEditor-triposr-onnx` |
-| [U²-Netp ONNX](https://huggingface.co/BritishWerewolf/U-2-Netp/tree/7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8) | 4.6 MB foreground model | `models/BritishWerewolf/U-2-Netp` |
-| Private Python 3.12 and pinned wheels | ONNX Runtime, Pillow, PyMCubes, NumPy and trimesh | `runtimes/triposr` |
+| Component                                                                                                                    | Purpose                                           | Location under Ultra's data folder               |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
+| [TripoSR ONNX](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx/tree/01b2f1add36601f964a89fd8a3159919ced4aa40) | 436 MB int8 encoder and field decoder             | `models/fernandotonon/QtMeshEditor-triposr-onnx` |
+| [U²-Netp ONNX](https://huggingface.co/BritishWerewolf/U-2-Netp/tree/7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8)                | 4.6 MB foreground model                           | `models/BritishWerewolf/U-2-Netp`                |
+| Private Python 3.12 and pinned wheels                                                                                        | ONNX Runtime, Pillow, PyMCubes, NumPy and trimesh | `runtimes/triposr`                               |
 
 Setup uses the bundled [uv](https://docs.astral.sh/uv/) to provision managed Python and hash-checked binary wheels from PyPI. The model downloads are pinned to specific Hugging Face commits and verified against their SHA-256 values. Run setup again to restore missing model files or resume an interrupted download. If a mismatched file already exists, remove that file in the model library before reinstalling.
 

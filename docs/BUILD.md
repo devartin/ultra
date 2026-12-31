@@ -38,11 +38,11 @@ node scripts/smoke.mjs "" --full
 npm run dist
 ```
 
-| System | Result in `release` |
-| --- | --- |
-| macOS | `Ultra.app`, a DMG and its checksum |
-| Windows | An installer and a portable ZIP |
-| Linux | A `.deb` and an AppImage |
+| System  | Result in `release`                 |
+| ------- | ----------------------------------- |
+| macOS   | `Ultra.app`, a DMG and its checksum |
+| Windows | An installer and a portable ZIP     |
+| Linux   | A `.deb` and an AppImage            |
 
 Each system builds its own installer. [The build workflow](../.github/workflows/build.yml) does this for Windows and Linux, installs the result, and runs the full smoke test against it.
 

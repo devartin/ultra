@@ -51,6 +51,11 @@ async function setup(t, options = {}) {
     paths: [],
     ...options,
   }
+  Object.defineProperty(globalThis, 'WebSocket', {
+    value: globalThis.WebSocket,
+    configurable: true,
+    writable: true,
+  })
   t.mock.method(globalThis, 'WebSocket', function (url) {
     assert.equal(url.origin, 'ws://127.0.0.1:8188')
     assert.equal(url.searchParams.get('clientId'), state.clientId)

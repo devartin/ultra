@@ -11,13 +11,13 @@ Use the local [ComfyUI server](https://docs.comfy.org/development/comfyui-server
 
 ## Built-in workflows
 
-| Task | Required files and inputs | Result |
-| --- | --- | --- |
-| Image | A complete Stable Diffusion 1.x or SDXL checkpoint in `models/checkpoints` and a prompt. A reference image switches to image-to-image. | PNG |
-| Video | [Stable Video Diffusion](https://comfyanonymous.github.io/ComfyUI_examples/video/) checkpoint in `models/checkpoints` and a source frame. Use 14 frames for SVD and 25 for SVD-XT, typically 1024 × 576. Text has no effect on this workflow. | MP4 |
-| Image to 3D | [Single-view Hunyuan3D 2.0](https://docs.comfy.org/tutorials/3d/hunyuan3D-2) checkpoint in `models/checkpoints`, such as [Kijai's FP16 file](https://huggingface.co/Kijai/Hunyuan3D-2_safetensors), and one centered object. Remove excess background first. | Untextured GLB mesh |
-| MiniMax H3 Image | Split weights below, a detailed prompt and optionally one image. Try 2048 × 2048 with 6 steps and guidance 1. Refer to your input as `<Picture 1>`. | PNG |
-| PAN 2 | Split weights below, a prompt and optionally a starting frame. Try 1248 × 704, 49 frames at 24 fps, 50 steps and guidance 2.5. FastPAN2 uses 8 steps and guidance 1. | MP4 |
+| Task             | Required files and inputs                                                                                                                                                                                                                                    | Result              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| Image            | A complete Stable Diffusion 1.x or SDXL checkpoint in `models/checkpoints` and a prompt. A reference image switches to image-to-image.                                                                                                                       | PNG                 |
+| Video            | [Stable Video Diffusion](https://comfyanonymous.github.io/ComfyUI_examples/video/) checkpoint in `models/checkpoints` and a source frame. Use 14 frames for SVD and 25 for SVD-XT, typically 1024 × 576. Text has no effect on this workflow.                | MP4                 |
+| Image to 3D      | [Single-view Hunyuan3D 2.0](https://docs.comfy.org/tutorials/3d/hunyuan3D-2) checkpoint in `models/checkpoints`, such as [Kijai's FP16 file](https://huggingface.co/Kijai/Hunyuan3D-2_safetensors), and one centered object. Remove excess background first. | Untextured GLB mesh |
+| MiniMax H3 Image | Split weights below, a detailed prompt and optionally one image. Try 2048 × 2048 with 6 steps and guidance 1. Refer to your input as `<Picture 1>`.                                                                                                          | PNG                 |
+| PAN 2            | Split weights below, a prompt and optionally a starting frame. Try 1248 × 704, 49 frames at 24 fps, 50 steps and guidance 2.5. FastPAN2 uses 8 steps and guidance 1.                                                                                         | MP4                 |
 
 Ultra uses the [native MiniMax H3 Image conditioning node](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_minimax_h3.py). It sends the prompt directly to the model. The optional LLM prompt enhancer is omitted. PAN 2 accepts an [authored JSON timeline](https://github.com/ifm-ai/PAN2/blob/main/inference/prompts/examples.json) or plain text. Plain text becomes a simple single-shot caption with a static camera. Use structured captions for specific actions and camera moves. Both presets expect multiples of 32 for width and height. PAN 2 uses a frame count of four times an integer plus one, such as 49 or 121.
 
@@ -25,11 +25,11 @@ Ultra uses the [native MiniMax H3 Image conditioning node](https://github.com/Co
 
 Use a current ComfyUI release with the native nodes. The original [community PAN 2 fork](https://github.com/speedyrulz/ComfyUI) is an alternative if it supports the same nodes, weight formats and HTTP routes. Ultra uses the native implementation in its managed release. The quantized packs below are large, roughly 49 GB and 38 GB on disk respectively. Inference also needs working memory. A 16 GB Mac is a poor fit for either preset.
 
-| ComfyUI folder | [MiniMax H3 Image pack](https://huggingface.co/Comfy-Org/MiniMax-H3-Image) | [PAN 2 pack](https://huggingface.co/Comfy-Org/PAN2) |
-| --- | --- | --- |
-| `models/diffusion_models` | `minimax_h3_image_pruned_int8_convrot.safetensors` | `pan2_int8_convrot.safetensors` or `fastpan2_int8_convrot.safetensors` |
-| `models/text_encoders` | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` | `qwen3.5_9b_int8_convrot.safetensors` |
-| `models/vae` | `minimax_h3_image_vae_fp16.safetensors` | `wan2.2_vae.safetensors` |
+| ComfyUI folder            | [MiniMax H3 Image pack](https://huggingface.co/Comfy-Org/MiniMax-H3-Image) | [PAN 2 pack](https://huggingface.co/Comfy-Org/PAN2)                    |
+| ------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `models/diffusion_models` | `minimax_h3_image_pruned_int8_convrot.safetensors`                         | `pan2_int8_convrot.safetensors` or `fastpan2_int8_convrot.safetensors` |
+| `models/text_encoders`    | `qwen3vl_32b_minimax_h3_int8_convrot.safetensors`                          | `qwen3.5_9b_int8_convrot.safetensors`                                  |
+| `models/vae`              | `minimax_h3_image_vae_fp16.safetensors`                                    | `wan2.2_vae.safetensors`                                               |
 
 ## Use a custom workflow
 

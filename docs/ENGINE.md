@@ -15,12 +15,12 @@ If setup is interrupted, run it again. Existing verified source and cached Pytho
 
 The following paths are relative to Ultra’s data folder.
 
-| Path | Contents |
-| --- | --- |
-| `engines/ComfyUI` | Managed source, local user files, inputs, outputs and the private `.venv` |
-| `engines/python` | uv-managed Python |
-| `engines/uv-cache` | Cached packages for installation and repair |
-| `models` | Shared Hugging Face model library |
+| Path               | Contents                                                                  |
+| ------------------ | ------------------------------------------------------------------------- |
+| `engines/ComfyUI`  | Managed source, local user files, inputs, outputs and the private `.venv` |
+| `engines/python`   | uv-managed Python                                                         |
+| `engines/uv-cache` | Cached packages for installation and repair                               |
+| `models`           | Shared Hugging Face model library                                         |
 
 Ultra regenerates `engines/ComfyUI/extra_model_paths.yaml` at startup. Checkpoints are discovered recursively in the shared library. Paths for diffusion models, text encoders, VAEs, LoRAs and other supported components are mapped from matching subfolders, including those in the MiniMax H3 and PAN 2 packs. ComfyUI may retain additional copies of submitted files and generated results in its input and output folders.
 

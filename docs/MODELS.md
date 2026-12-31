@@ -14,7 +14,15 @@ If the model comes with a vision or audio part, Ultra downloads it too and marks
 | Sound      | Up to two minutes                                                      | Models that hear |
 | Video      | Three to eight frames in order, plus the soundtrack if the model hears | Models that see  |
 
-Good places to start: [Gemma 4 E4B](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF) (sees and hears, 6 GB) and [LFM3 Omni 2B](https://huggingface.co/ggml-org/LFM3-Omni-2B-GGUF) (sees and hears, 1.6 GB).
+Ultra can get either of these for you the first time you attach something: [Gemma 4 E4B](https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF) (sees and hears, 6 GB) and [LFM3 Omni 2B](https://huggingface.co/ggml-org/LFM3-Omni-2B-GGUF) (sees and hears, 1.6 GB).
+
+### Speed files
+
+Some models have a small extra file, called a draft, MTP, DFlash or EAGLE file, that guesses ahead so answers arrive sooner. When a model's publisher offers one, Ultra downloads it with the model. While you are away it times the model with and without the file on your computer, and keeps whichever is faster.
+
+### Models from other apps
+
+**Models > Installed** finds chat models that LM Studio, Ollama, Hugging Face tools, Jan and Msty have already downloaded. Using one takes no extra space when both apps are on the same drive.
 
 ## Pictures
 
@@ -46,6 +54,10 @@ Single-file Stable Diffusion 1.5 and SDXL checkpoints work on their own. The fam
 | FLUX.1 Kontext       |       3.5 GB | Edits a picture from instructions          | Not yet   |
 | FLUX.1 schnell       |       3.5 GB | Text to image                              | Not yet   |
 | FLUX.1 dev           |       3.5 GB | Text to image                              | Not yet   |
+
+### Looks and style files
+
+The fifteen looks are descriptions added to your prompt, so they work with every picture model. For a specific style, download a LoRA style file that matches your model, then choose it under **Exact settings**.
 
 ## Video
 
@@ -85,5 +97,5 @@ Single-file Stable Diffusion 1.5 and SDXL checkpoints work on their own. The fam
 ## Not supported yet
 
 - Models made only for ComfyUI nodes, which need the [workflow engine](COMFY.md).
-- Control, VACE, LoRA and speech-to-video add-ons.
+- Control, VACE and speech-to-video add-ons, and more than one style file at a time.
 - Any file that Hugging Face keeps behind an approval form, until you add your own token in Settings.
