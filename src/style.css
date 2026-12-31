@@ -1284,6 +1284,7 @@ details[open] summary > svg:last-child {
   display: flex;
   align-items: center;
   gap: 11px;
+  width: max-content;
   max-width: min(90%, 680px);
   padding: 9px 10px 9px 15px;
   border-radius: 10px;
