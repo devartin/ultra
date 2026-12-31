@@ -1,3 +1,4 @@
+import Ideas from './Ideas'
 import { machine } from './system'
 import React, { useEffect, useState } from 'react'
 import { ArrowLeft, Check, Copy, Eye, EyeOff } from 'lucide-react'
@@ -18,37 +19,30 @@ export function Toolbox() {
       open: () => go(chats > 1 ? 'compare' : 'hub', chats > 1 ? {} : { task: 'chat' }),
     },
     {
-      title: 'Remove a background',
-      about: 'Lift the subject out of any photo and save it as a transparent PNG.',
-      note: state.mesh.ready ? 'Ready' : 'Comes with the TripoSR download',
-      gel: 'image',
-      open: () => go('image', { preset: 'cutout' }),
-    },
-    {
       title: 'Use in other apps',
       about: `Let editors, scripts and other tools on this ${machine} use your models.`,
       note: state.api ? 'Sharing ' + modelName(state.api.model) : 'Off',
       gel: 'ink',
       open: () => go('server'),
     },
-    {
-      title: 'Ask your documents',
-      about: 'Add PDFs, Word files or notes to a chat and get answers with their sources.',
-      note: chats ? 'Ready' : 'Needs a chat model',
-      gel: 'chat',
-      open: () => go('chat', { fresh: true, documents: true }),
-    },
   ]
   return (
-    <div className="toolbox">
-      {tiles.map((t, i) => (
-        <button key={t.title} className="tool" data-gel={t.gel} style={{ '--i': i }} onClick={t.open}>
-          <h2>{t.title}</h2>
-          <p>{t.about}</p>
-          <span>{t.note}</span>
-        </button>
-      ))}
-    </div>
+    <>
+      <p className="lead">Pick one, or drop a file on it. Ultra gets whatever it needs and does the rest.</p>
+      <Ideas />
+      <div className="section">
+        <h2>For the curious</h2>
+      </div>
+      <div className="toolbox">
+        {tiles.map((t, i) => (
+          <button key={t.title} className="tool" data-gel={t.gel} style={{ '--i': i }} onClick={t.open}>
+            <h2>{t.title}</h2>
+            <p>{t.about}</p>
+            <span>{t.note}</span>
+          </button>
+        ))}
+      </div>
+    </>
   )
 }
 function Title({ children, about }) {

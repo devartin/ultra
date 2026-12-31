@@ -11,5 +11,7 @@ Only the latest release receives fixes.
 - Models come from Hugging Face and are checked against its published hashes. Optional tools come from GitHub and the Python Package Index, at pinned versions with known hashes.
 - Local engines listen on your own computer only. Ultra's own engines need a random key. The optional ComfyUI engine has no key, so other programs on your computer can use it while it runs.
 - Hugging Face tokens stay in memory and are gone when you quit.
+- Code that a model runs to work something out is sealed in its own window with no network, no files and an eight second limit.
+- Looking things up is off until you turn it on. Ultra then talks to Wikipedia, and opens only links you typed yourself, never addresses on your own network.
 
 Model files, ComfyUI extensions and community projects come from other people. Install the ones you trust.

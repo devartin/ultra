@@ -1,7 +1,7 @@
 {
   "name": "ultra-local",
   "productName": "Ultra",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "description": "Local AI studio for text, images, video, speech and 3D",

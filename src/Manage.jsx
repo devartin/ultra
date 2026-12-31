@@ -272,7 +272,7 @@ export function EngineButton() {
       onClick={() =>
         confirm(
           'Set up the workflow engine?',
-          'Ultra will install a private copy of ComfyUI, Python and PyTorch. Allow about 5 GB including cache. This is optional for all five default studios.',
+          'Ultra will install a private copy of ComfyUI, Python and PyTorch. Allow about 5 GB including cache. This is optional, and none of the studios need it.',
           () => request('setup', { id: 'engine' }),
           'Install',
         )
@@ -580,9 +580,9 @@ export function Settings() {
             {bytes(state.system.disk)} free
           </div>
           <p>
-            Ultra runs the five default studios on your {machine}. Setup and downloads use the internet.
-            Prompts and results stay in your local library. Connected workstations receive the inputs you send
-            to them.
+            Everything runs on this {machine}. Ultra uses the internet to search and download models, and to
+            look things up on Wikipedia if you switch that on. A workflow engine you connect receives what you
+            send to it.
           </p>
           <div className="row">
             {['models', 'outputs'].map((folder) => (

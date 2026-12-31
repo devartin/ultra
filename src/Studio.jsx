@@ -560,6 +560,8 @@ function Chat() {
   const conversations = useMemo(() => talks(state.jobs), [state.jobs])
   useEffect(() => {
     if (opts.run && opts.initial) send(opts.initial)
+    if (opts.files?.length) attach(opts.files)
+    if (opts.talk) state.listen.ready ? converse(true) : go('listen')
   }, [])
   const painters = paintersIn(state.library)
   const plan = useMemo(() => {
@@ -1102,32 +1104,36 @@ function Chat() {
 }
 const presets = {
   image: [
-    ['sd', 'Pictures · built in'],
+    ['sd', 'Make a picture'],
     ['cutout', 'Remove a background'],
-    ['enlarge', 'Enlarge four times'],
+    ['enlarge', 'Enlarge a picture'],
+  ],
+  video: [['wan22', 'Make a video']],
+  '3d': [['mesh', 'Photo to 3D']],
+  voice: [
+    ['speech', 'Natural voices'],
+    ['zonos', 'Match a voice'],
+    ['song', 'Sing a song'],
+    ['system', `${machine} voices`],
+  ],
+}
+const expert = {
+  image: [
     ['minimax', 'MiniMax H3 Image'],
     ['image', 'ComfyUI checkpoint'],
     ['custom', 'Custom workflow'],
   ],
   video: [
-    ['wan', 'Wan 2.1 · built in'],
-    ['wan22', 'Newer models · built in'],
-    ['4d', '4DAnyone · GPU worker'],
+    ['wan', 'Wan 2.1, classic'],
+    ['4d', '4DAnyone, GPU worker'],
     ['pan2', 'PAN 2'],
     ['video', 'Stable Video Diffusion'],
     ['custom', 'Custom workflow'],
   ],
   '3d': [
-    ['mesh', 'TripoSR · built in'],
     ['trellis', 'TRELLIS Studio'],
     ['3d', 'Hunyuan3D 2.0'],
     ['custom', 'Custom workflow'],
-  ],
-  voice: [
-    ['system', `${machine} voices · built in`],
-    ['zonos', 'ZONOS3-Mini'],
-    ['speech', 'Downloaded voices'],
-    ['song', 'Songs'],
   ],
 }
 const initial = {
@@ -1393,7 +1399,12 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
   const pack = packList(state).find(
     (p) =>
       p.id ===
-      ({ cutout: 'mesh', speech: 'kokoro', sd: starter('image', state.system.memory) }[preset] || preset),
+      ({
+        cutout: 'mesh',
+        speech: 'kokoro',
+        sd: starter('image', state.system.memory),
+        wan22: opts.alive ? 'wan22' : starter('video', state.system.memory),
+      }[preset] || preset),
   )
   const models =
     owned ||
@@ -2077,14 +2088,7 @@ export default function Studio() {
   const words = useKept(page + '.prompt', opts.initial, ''),
     lyrics = useKept(page + '.lyrics', undefined, '')
   const choices = presets[page]
-  const usual =
-    page === 'voice' && state.zonos.ready
-      ? 'zonos'
-      : page === 'voice' && reader(state.library)
-        ? 'speech'
-        : page === 'video' && makers(state.library, 'video').length
-          ? 'wan22'
-          : choices?.[0][0]
+  const usual = page === 'voice' && state.zonos.ready && !reader(state.library) ? 'zonos' : choices?.[0][0]
   const special = ['cutout', 'enlarge', 'song', 'custom', 'video', '4d']
   const [preset, setPreset] = useKept(
     page + '.engine',
@@ -2112,6 +2116,15 @@ export default function Studio() {
               {title}
             </option>
           ))}
+          {expert[page] && (
+            <optgroup label="For experts">
+              {expert[page].map(([id, title]) => (
+                <option key={id} value={id}>
+                  {title}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </Header>
       {preset === '4d' ? (

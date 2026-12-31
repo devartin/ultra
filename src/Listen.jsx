@@ -15,7 +15,7 @@ import {
   useApp,
 } from './shared'
 import { Percent, Player, Wave, morph } from './motion'
-import { Setup } from './Studio'
+import { Fetching } from './Steps'
 import { bytesOf, loudness, useRecorder } from './sound'
 
 const clock = (s) => {
@@ -221,9 +221,7 @@ export default function Listen() {
       </Header>
       <div className="workspace solo" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
         <div className="canvas">
-          {!ready ? (
-            <Setup id="listen" />
-          ) : recorder.on ? (
+          {recorder.on ? (
             <div className="recording">
               <div className="levels" ref={bars} aria-hidden="true">
                 {levels.current.map((_, i) => (
@@ -231,6 +229,10 @@ export default function Listen() {
                 ))}
               </div>
               <strong className="percent">{clock(seconds)}</strong>
+            </div>
+          ) : job && active(job) && job.waits && job.status === 'queued' ? (
+            <div className="recording">
+              <Fetching job={job} line="Then Ultra writes it down." />
             </div>
           ) : job && active(job) ? (
             <div className="recording">
@@ -283,13 +285,12 @@ export default function Listen() {
             </p>
           </div>
           {!recorder.on && (
-            <label className={'btn big pickfile ' + (ready ? '' : 'off')}>
+            <label className="btn big pickfile">
               <FileAudio />
               Choose a file
               <input
                 type="file"
                 aria-label="Choose a recording"
-                disabled={!ready}
                 accept="audio/*,video/*,.mkv,.opus"
                 onChange={(e) => {
                   if (e.target.files[0]) submit(e.target.files[0])
@@ -298,7 +299,7 @@ export default function Listen() {
               />
             </label>
           )}
-          <button className="btn primary big" disabled={!ready} onClick={record}>
+          <button className="btn primary big" onClick={record}>
             {recorder.on ? <Square key="stop" className="pop" /> : <Mic key="mic" className="pop" />}
             {recorder.on ? 'Finish' : 'Record'}
           </button>

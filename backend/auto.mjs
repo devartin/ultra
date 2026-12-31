@@ -6,7 +6,7 @@ const roomy = (memory) => memory >= 15e9
 const starters = {
   chat: ['qwen3-4b', 'qwen'],
   image: ['flux2', 'sd'],
-  video: ['wan', 'wan'],
+  video: ['wan22', 'wan'],
   '3d': ['mesh', 'mesh'],
   voice: ['kokoro', 'kokoro'],
   listen: ['listen', 'listen'],

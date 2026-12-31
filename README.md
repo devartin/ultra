@@ -5,7 +5,7 @@
 # Ultra
 
 **A free AI studio that runs on your own computer.**<br>
-Say what you want in one box. Ultra writes it, draws it, films it, says it, hears it or builds it in 3D.<br>
+Say what you want. Ultra picks the model, fetches it, and does the rest.<br>
 No account, no subscription, and nothing you type leaves your machine.
 
 [![Release](https://img.shields.io/github/v/release/devartin/ultra?color=151515&label=release)](https://github.com/devartin/ultra/releases/latest)
@@ -29,7 +29,7 @@ No account, no subscription, and nothing you type leaves your machine.
 
 The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and all of them are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
 
-On first launch, tap the studios you want and press one button. After that, everything works offline.
+There is nothing to set up. Type a question or drop in a file, and Ultra downloads what it needs the first time, then carries on with what you asked. After that, everything works offline.
 
 ## What it does
 
@@ -88,10 +88,28 @@ Compare up to four models side by side with their real speed. Share one with you
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------: |
 | **Chat**   | [Qwen3 4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF), or [Qwen2.5 1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) with less than 16 GB of memory                              | 2.5 or 1.1 GB |
 | **Image**  | [FLUX.2 klein](https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF), or [Stable Diffusion 1.5](https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive) with less than 16 GB of memory | 5.3 or 2.1 GB |
-| **Video**  | [Wan 2.1 1.3B](https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged)                                                                                                                  |        6.8 GB |
+| **Video**  | [Wan 2.2 5B](https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF), or [Wan 2.1 1.3B](https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged) with less than 16 GB of memory           | 8.5 or 6.8 GB |
 | **3D**     | [TripoSR](docs/MESH.md), from a single photo                                                                                                                                                 |        520 MB |
-| **Voice**  | Your system's voices, or [ZONOS3-Mini](docs/ZONOS.md)                                                                                                                                        |        1.2 GB |
+| **Voice**  | [Kokoro](https://huggingface.co/ggml-org/Kokoro-82M-GGUF), your system's voices, or [ZONOS3-Mini](docs/ZONOS.md) to match a voice                                                            |        270 MB |
 | **Listen** | [Whisper small](https://huggingface.co/Systran/faster-whisper-small), in almost any language                                                                                                 |        700 MB |
+
+### It does the work, not just the talking
+
+|                       |                                                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Exact answers**     | Sums, dates and conversions are worked out with real code in a sealed sandbox, not guessed.                                                  |
+| **Your spreadsheets** | Drop in a CSV and ask for totals, averages or the biggest month.                                                                             |
+| **Checked facts**     | Switch on the little book and Ultra looks things up on Wikipedia first, with links to what it read. It is off until you turn it on.          |
+| **Web pages**         | With the book on, paste a link and ask about it.                                                                                             |
+| **The right model**   | Attach a photo, a recording or a video, and Ultra uses a model that can see or hear it. If you don't have one, it gets one and then answers. |
+
+### Nothing downloaded twice
+
+Already use LM Studio, Ollama, Jan or Hugging Face? Ultra finds those models and uses the same files, so they take no extra space.
+
+### Looks, in one tap
+
+Watercolour, clay, comic, film, pixel art and ten more, each shown on a small picture so you know what you will get. They work with every picture model. If you have your own LoRA style files, add those too.
 
 ### Works with the newest models
 
@@ -119,6 +137,8 @@ Ask for a web page, a chart or a small game, then press **Run it**. It opens rig
 You see one box. Behind it, Ultra:
 
 - **Works out what you want** as you type, on your computer, and always lets you overrule it.
+- **Chooses the model** by what your message needs and what your computer can run.
+- **Tests speed files.** Some models come with a small extra file that can make them faster. Ultra times it on your computer once and only uses it if it helps.
 - **Starts loading the model** when you arrive, so the first words come quickly.
 - **Keeps long conversations in mind** by taking its own notes when they outgrow the model's memory.
 - **Remembers what you ask it to**, in a list you can read and edit in Settings.
@@ -132,7 +152,7 @@ You see one box. Behind it, Ultra:
 | ------------ | ------------------------------------------ | ------------------------------------------------------------------- |
 | **Memory**   | 8 GB, with small models                    | 16 GB or more                                                       |
 | **Graphics** | None. Everything can run on the processor. | Apple Silicon, or a card with Vulkan drivers (NVIDIA, AMD or Intel) |
-| **Disk**     | About 2 GB with the smallest chat model    | 16 GB for all six studios                                           |
+| **Disk**     | About 2 GB with the smallest chat model    | 18 GB for all six studios                                           |
 
 Small models make mistakes. For better answers, open **Models → Recommended** and choose the largest one marked **Runs well**.
 
@@ -144,6 +164,7 @@ Video is slow. On an M2 Pro with 16 GB, [this one-second clip](docs/examples/sai
 - There is no telemetry, and no account.
 - The microphone is used only while you dictate, record or talk, and sound is turned into text on your computer.
 - Ultra uses the network to search and download models, to install optional engines, and when you press **Check for updates**.
+- Looking things up is off by default. When it is on, the search words go to Wikipedia, and links you paste are opened. Nothing else leaves.
 - Sharing a model accepts connections from your own computer only, and needs your key.
 - Ultra downloads models from Hugging Face and verifies each file. Use models you trust, and check their licenses.
 

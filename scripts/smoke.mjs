@@ -119,6 +119,62 @@ await step('home follows the words', async () => {
   await page.locator('.gels [aria-selected=true]', { hasText: 'Chat' }).waitFor()
   await box.fill('')
 })
+await step('first question with nothing installed', async () => {
+  await page.locator('.hero textarea').fill('What is the capital of France? One word.')
+  await button('Ask').click()
+  await page.locator('.fetching').waitFor()
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: join(place, 'fetching.png') })
+  await idle(1200000)
+  const job = (await jobs()).find((j) => j.mode === 'chat')
+  if (job.status !== 'done' || !/paris/i.test(job.text)) throw new Error(job.message + ' ' + job.text)
+  return JSON.stringify(job.text.slice(0, 60)) + ' from ' + job.model.split('/').at(-1)
+})
+const answer = async (prompt) => {
+  await page.locator('.composer textarea').fill(prompt)
+  await page.keyboard.press('Enter')
+  await idle(600000)
+  const [job] = await jobs()
+  if (job.status !== 'done') throw new Error(job.message)
+  await page.waitForTimeout(1300)
+  return job
+}
+await step('works out a sum', async () => {
+  const job = await answer('What is 17% of 2340, plus 12.5?')
+  if (!job.steps?.some((s) => /^410\.3/.test(s.output)) || !/410\.3/.test(job.text))
+    throw new Error(JSON.stringify(job.steps) + ' ' + job.text)
+  return JSON.stringify(job.text.slice(0, 80))
+})
+await step('adds up a spreadsheet', async () => {
+  const rows = Array.from(
+    { length: 150 },
+    (_, i) => ['Tesco', 'Boots', 'Shell'][i % 3] + ',' + (i * 1.37 + 3).toFixed(2),
+  )
+  const right = rows.filter((r) => r.startsWith('Boots')).reduce((n, r) => n + Number(r.split(',')[1]), 0)
+  const file = join(place, 'spending.csv')
+  writeFileSync(file, 'shop,amount\n' + rows.join('\n'))
+  await button('New chat').click()
+  await page.waitForTimeout(500)
+  await page.getByLabel('Add documents').setInputFiles(file)
+  await page.locator('.clip').waitFor()
+  const job = await answer('What is the total amount spent at Boots?')
+  const said = (job.steps || []).map((s) => s.output).join(' ')
+  if (!said.includes(String(Math.trunc(right))))
+    throw new Error('Expected ' + right.toFixed(2) + ', got ' + said + ' ' + job.text)
+  return right.toFixed(2) + ' ' + JSON.stringify(job.text.slice(0, 90))
+})
+await step('looks up a fact', async () => {
+  await button('New chat').click()
+  await page.waitForTimeout(500)
+  await button('Look things up on Wikipedia').click()
+  await page.waitForTimeout(400)
+  const job = await answer('Who designed the Sydney Opera House, and when did it open?')
+  await button('Stop looking things up').click()
+  const links = (job.steps || []).flatMap((s) => s.links || [])
+  if (!links.length || !/utzon/i.test(job.text) || !/1973/.test(job.text))
+    throw new Error(JSON.stringify(job.steps) + job.text)
+  return JSON.stringify(job.text.slice(0, 120))
+})
 await step('model download', async () => {
   await go('Models')
   await page.getByLabel('Search models').fill('https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF')
@@ -413,6 +469,48 @@ if (models) {
     const job = await outcome()
     return { ...job, line: JSON.stringify(job.text.slice(0, 200)) + ' in ' + job.took }
   }
+  await step('photo with no model that sees', async () => {
+    await go('Chat')
+    await button('New chat').click()
+    await page.waitForTimeout(500)
+    await page.getByLabel('Add documents').setInputFiles(resolve('docs/examples/cube.png'))
+    await page.locator('.clip img').waitFor()
+    await page.locator('.composer textarea').fill('What shape is this object?')
+    await page.keyboard.press('Enter')
+    await page.locator('.fetching').waitFor()
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: join(place, 'fetching-eyes.png') })
+    const job = await outcome()
+    if (!/cube|box|block/i.test(job.text)) throw new Error(job.text)
+    return JSON.stringify(job.text.slice(0, 100)) + ' from ' + job.model.split('/').at(-1)
+  })
+  if (memory > 12e9) {
+    await step('gemma 4 hears', async () => {
+      const model = 'unsloth/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf'
+      const heard = await attach(resolve('docs/examples/welcome.wav'), 'Write down what is said.', model)
+      if (!/ultra|welcome|studio/i.test(heard.text)) throw new Error(heard.line)
+      return heard.line
+    })
+    await step('speed file', async () => {
+      await page.evaluate(() => window.ultra.call('tune'))
+      const { speeds } = await page.evaluate(() => window.ultra.call('inspect'))
+      const [[model, speed]] = Object.entries(speeds)
+      if (!(speed.plain > 0) || !(speed.boosted > 0)) throw new Error(JSON.stringify(speeds))
+      const gain = speed.boosted / speed.plain
+      await go('Chat')
+      const job = await attach(resolve('docs/examples/cube.png'), 'What colour is this?', model)
+      return (
+        speed.plain.toFixed(1) +
+        ' to ' +
+        speed.boosted.toFixed(1) +
+        ' tokens/s, ' +
+        (gain > 1.08 ? 'kept' : 'left off') +
+        ', then ' +
+        job.line
+      )
+    })
+    await free('gemma')
+  }
   await step('omni model hears', async () => {
     await get({
       id: 'files',
@@ -540,19 +638,8 @@ if (models) {
       await go('Image')
       return 'made in ' + (await outcome()).took
     })
-    await step('gemma 4 sees and hears', async () => {
-      await free('flux|z_image|Qwen3-4B')
-      await get({ id: 'gemma' })
-      await go('Chat')
-      const model = 'unsloth/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf'
-      const seen = await attach(resolve('docs/examples/cube.png'), 'What shape is this? One word.', model)
-      const heard = await attach(resolve('docs/examples/welcome.wav'), 'Write down what is said.', model)
-      if (!/cube|box|block/i.test(seen.text) || !/ultra|welcome|studio/i.test(heard.text))
-        throw new Error(seen.line + ' ' + heard.line)
-      return seen.line + ' ' + heard.line
-    })
     await step('wan 2.2 from a photo', async () => {
-      await free('gemma')
+      await free('flux|z_image|Qwen3-4B')
       await get({ id: 'wan22' })
       await go('Video')
       await page.waitForTimeout(500)

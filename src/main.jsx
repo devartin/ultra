@@ -1,4 +1,5 @@
 import Neighbours from './Neighbours'
+import Ideas, { ideas } from './Ideas'
 import { command, platform, machine, shortcut } from './system'
 import React, { useMemo, useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -33,8 +34,7 @@ import Listen from './Listen'
 import { route } from '../backend/intent.mjs'
 import { Hub, Settings, Tools } from './Manage'
 import { Library, Queue, Result } from './Results'
-import { tasks } from '../backend/tasks.mjs'
-import { isChat, isImage } from '../backend/catalog.mjs'
+import { isChat, isImage, reader } from '../backend/catalog.mjs'
 import { makers } from '../backend/recipes.mjs'
 import { starter } from '../backend/auto.mjs'
 import './style.css'
@@ -76,8 +76,8 @@ function Welcome() {
   const going = packs.filter((p) => p.job)
   return (
     <section className="welcome">
-      <h2>Set up what you want to make</h2>
-      <p>Each studio downloads once and then works offline. You can add the others at any time.</p>
+      <h2>Get ready to work offline</h2>
+      <p>Ultra fetches what it needs the first time you ask. To have it all ready before then, choose now.</p>
       <div className="kits">
         {packs.map(({ id, title, Icon, pack, job }) => {
           const on = chosen.includes(id) || pack.ready || !!job
@@ -140,7 +140,7 @@ function Home() {
   const pack = packList(state).find((p) => p.id === engineFor(mode, state))
   const job = state.jobs.find((j) => j.setupKey === pack.id && active(j))
   const ready =
-    mode === 'voice' ||
+    (mode === 'voice' && (state.zonos.ready || !!reader(state.library))) ||
     pack.ready ||
     (mode === 'chat' && state.library.some(isChat)) ||
     (mode === 'image' && state.library.some(isImage)) ||
@@ -287,6 +287,17 @@ function Home() {
           )}
         </div>
       </section>
+      <div className="section">
+        <h2>Things to try</h2>
+        <button className="inline" onClick={() => go('tools')}>
+          Everything Ultra can do
+        </button>
+      </div>
+      <Ideas
+        list={ideas.filter((i) =>
+          ['photo', 'data', 'edit', 'move', 'solid', 'song', 'write', 'talk'].includes(i.id),
+        )}
+      />
       {fresh && <Neighbours />}
       {fresh && <Welcome />}
       {recent.length > 0 && (
@@ -300,19 +311,6 @@ function Home() {
           <Sheet list={recent} />
         </>
       )}
-      <div className="section">
-        <h2>Add a model for</h2>
-        <button className="inline" onClick={() => go('hub', { tab: 'Recommended' })}>
-          See recommended models
-        </button>
-      </div>
-      <div className="chips">
-        {tasks.slice(0, -1).map((t) => (
-          <button key={t.id} onClick={() => go('hub', { task: t.id })}>
-            {t.label}
-          </button>
-        ))}
-      </div>
     </>
   )
 }
@@ -547,6 +545,7 @@ function App() {
     <button
       key={id}
       className={'nav ' + (section === id ? 'selected' : '')}
+      data-icon={id}
       data-gel={modes.some((m) => m[0] === id) ? id : undefined}
       aria-current={section === id ? 'page' : undefined}
       onClick={() => go(id)}
@@ -599,6 +598,7 @@ function App() {
           <div className="rail">
             <button
               className="nav"
+              data-icon="search"
               onClick={() => setDialog({ kind: 'search' })}
               title={`Search (${shortcut('K')})`}
             >

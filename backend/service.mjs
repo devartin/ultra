@@ -243,9 +243,9 @@ export function createService(root, notify, { compute, memory: memorySize = tota
     })
     .catch(() => {})
   let trial
-  async function tune() {
+  async function tune(now) {
     if (trial || queue.closed || sharing() || queue.jobs.some(active)) return
-    if (Date.now() - Math.max(0, ...queue.jobs.slice(0, 5).map((j) => j.ended || 0)) < 40_000) return
+    if (!now && Date.now() - Math.max(0, ...queue.jobs.slice(0, 5).map((j) => j.ended || 0)) < 40_000) return
     const library = await hub.list()
     const next = library.find((f) => isChat(f) && !speeds[key(f)] && quickener(library, f))
     if (!next || fit(next.size, memorySize) === 'heavy') return
@@ -915,7 +915,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       await borrow(root, found)
       return found.length
     },
-    tune: () => tune(),
+    tune: () => tune(true),
     async voices({ model }) {
       if (busy()) return []
       const library = await hub.list()
