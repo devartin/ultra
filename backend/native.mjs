@@ -1,3 +1,5 @@
+import { request } from 'node:http'
+import { Readable } from 'node:stream'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { totalmem } from 'node:os'
@@ -43,11 +45,19 @@ export function explain(log, code) {
     return 'Ultra’s engine does not support this model yet. Choose another one in Models.'
   if (/invalid magic|failed to load model|error loading model|tensor .* not found/i.test(log))
     return 'This model file could not be opened. It may be damaged or meant for another app. Try downloading it again.'
+  if (code === 'SIGKILL')
+    return 'Your system stopped the engine, most likely to free up memory. Close other apps, or use a smaller model or size.'
+  const lines = log
+    .split('\n')
+    .filter((line) => line.trim() && !/\b0x[\da-f]{6,}|^\s*\[|\bframe #/i.test(line))
+  const reason = lines.findLast(
+    (line) => /assert|error|abort|fail|unsupported|invalid|cannot/i.test(line) && !/^\s*WARNING/.test(line),
+  )
   return (
     'Local engine stopped (' +
     (code > 0xffff ? '0x' + code.toString(16) : code) +
     '). ' +
-    log.trim().slice(-480)
+    (reason || lines.slice(-4).join('\n')).trim().slice(-480)
   )
 }
 
@@ -61,7 +71,7 @@ export function launch(program, args, { signal, cwd, env, onLog } = {}) {
   signal?.addEventListener('abort', stop, { once: true })
   function log(chunk) {
     const text = chunk.toString()
-    tail = (tail + text).slice(-4096)
+    tail = (tail + text).slice(-16384)
     onLog?.(text)
   }
   child.stdout.on('data', log)
@@ -81,6 +91,15 @@ export function launch(program, args, { signal, cwd, env, onLog } = {}) {
   })
   done.catch(() => {})
   return { child, done, stop }
+}
+async function freePort(port) {
+  const probe = createServer()
+  await new Promise((resolve, reject) => {
+    probe.once('error', () =>
+      reject(new Error('Another app is using port ' + port + '. Choose a different one in Settings.')),
+    )
+    probe.listen(port, '127.0.0.1', () => probe.close(resolve))
+  })
 }
 async function privatePort() {
   const server = createServer()
@@ -108,7 +127,7 @@ export async function waitReady(url, process, signal, max = 180000) {
 }
 
 const idle = 5 * 60_000
-let warm, loading
+let warm
 export function contextFor(file, memory = totalmem()) {
   const best =
     memory >= 30e9 && file.size < 9e9
@@ -123,15 +142,53 @@ export function contextFor(file, memory = totalmem()) {
 export const roomFor = (file, limit, system = '') =>
   Math.max(2000, (contextFor(file) - limit - 256) * 3 - system.length)
 const alive = (w) => w && w.runtime.child.exitCode === null && !w.runtime.child.signalCode
-export async function releaseChat() {
-  if (loading) await loading.catch(() => {})
-
+const turns = () => {
+  let last = Promise.resolve()
+  return (work) => {
+    const turn = last.then(work)
+    last = turn.catch(() => {})
+    return turn
+  }
+}
+const chatTurn = turns(),
+  voiceTurn = turns()
+const hold = (server) => {
+  clearTimeout(server.timer)
+  server.uses = (server.uses || 0) + 1
+  return server
+}
+async function retire(server) {
+  if (!server) return
+  clearTimeout(server.timer)
+  for (let waited = 0; server.uses > 0 && alive(server) && waited < 45_000; waited += 50) await delay(50)
+  server.runtime.stop()
+  await server.runtime.done.catch(() => {})
+}
+function dropChat() {
   const current = warm
   warm = undefined
-  if (!current) return
-  clearTimeout(current.timer)
-  current.runtime.stop()
-  await current.runtime.done.catch(() => {})
+  return retire(current)
+}
+export const releaseChat = () => chatTurn(dropChat)
+function post(url, { token, signal, body }) {
+  const data = JSON.stringify(body)
+  return new Promise((resolve, reject) => {
+    const headers = {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(data),
+    }
+    request(url, { method: 'POST', signal, headers }, (res) =>
+      resolve(new Response(Readable.toWeb(res), { status: res.statusCode })),
+    )
+      .once('error', reject)
+      .end(data)
+  })
+}
+async function reasonFor(error, server, signal) {
+  signal?.throwIfAborted()
+  await Promise.race([server.runtime.done, delay(400, undefined, { ref: false })])
+  return error
 }
 async function llama(file, { projector, port, token, cors, whole }, signal) {
   const origin = 'http://127.0.0.1:' + port
@@ -143,7 +200,7 @@ async function llama(file, { projector, port, token, cors, whole }, signal) {
       ...['--host', '127.0.0.1', '--port', String(port), '--offline', '--no-webui'],
       ...['--alias', cors ? file.path.split('/').at(-1) : 'ultra', '--no-warmup'],
       ...(projector ? ['--mmproj', projector.absolutePath] : []),
-      ...(cors ? ['--cors-origins', cors] : []),
+      ...(cors ? ['--cors-origins', cors] : ['--sleep-idle-seconds', '900']),
     ],
     { env: { ...process.env, LLAMA_API_KEY: token } },
   )
@@ -167,6 +224,7 @@ export async function stopSharing() {
 }
 export async function share(file, port, token, signal) {
   await stopSharing()
+  await freePort(port)
   await releaseChat()
 
   const server = await llama(file, { port, token, cors: 'http://localhost,http://127.0.0.1' }, signal)
@@ -175,30 +233,22 @@ export async function share(file, port, token, signal) {
 async function chatServer(file, projector, signal, onProgress) {
   const fits = (s) =>
     alive(s) && s.path === file.absolutePath && (!projector || s.projector === projector.absolutePath)
-  if (fits(shared)) return shared
-  if (loading) {
-    onProgress({ message: 'Loading the model…' })
-    await loading.catch(() => {})
-  }
-  if (fits(warm)) {
-    clearTimeout(warm.timer)
-    return warm
-  }
-  await releaseChat()
+  if (fits(shared)) return hold(shared)
+  if (fits(warm)) return hold(warm)
   onProgress({ message: 'Loading the model…' })
-  const start = privatePort().then((port) =>
-    llama(file, { projector, port, token: randomBytes(32).toString('hex') }, signal),
-  )
-  loading = start
-  try {
-    warm = await start
-    return warm
-  } finally {
-    if (loading === start) loading = undefined
-  }
+  return chatTurn(async () => {
+    signal?.throwIfAborted()
+    if (!fits(warm)) {
+      await dropChat()
+      const token = randomBytes(32).toString('hex')
+      warm = await llama(file, { projector, port: await privatePort(), token }, signal)
+    }
+    return hold(warm)
+  })
 }
 function rest(server) {
-  if (warm !== server) return
+  server.uses--
+  if (warm !== server || server.uses > 0) return
   clearTimeout(server.timer)
   server.timer = setTimeout(releaseChat, idle)
   server.timer.unref()
@@ -217,12 +267,10 @@ export async function complete({
 }) {
   const server = await chatServer(file, undefined, signal, onProgress)
   try {
-    const response = await fetch(server.origin + '/v1/chat/completions', {
-      method: 'POST',
+    const response = await post(server.origin + '/v1/chat/completions', {
+      token: server.token,
       signal,
-      redirect: 'error',
-      headers: { Authorization: 'Bearer ' + server.token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+      body: {
         model: 'ultra',
         messages,
         temperature,
@@ -231,16 +279,22 @@ export async function complete({
         ...(schema
           ? { response_format: { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } } }
           : {}),
-      }),
+      },
     })
     const data = await response.json()
     if (!response.ok) throw new Error(data.error?.message || 'The chat model could not help with that.')
     const text = data.choices?.[0]?.message?.content?.trim() || ''
+    if (!text) throw new Error('This chat model gave an empty answer. Try another one in Models.')
     return schema ? JSON.parse(text) : text
+  } catch (error) {
+    throw await reasonFor(error, server, signal)
   } finally {
     rest(server)
   }
 }
+
+const dense = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
+export const bulk = (text) => text.length + 2 * (text.match(dense)?.length || 0)
 
 export function compose({ messages, prompt, system, passages = [], images = [], sounds = [], room }) {
   const loud = (m) =>
@@ -253,14 +307,14 @@ export function compose({ messages, prompt, system, passages = [], images = [], 
       '\n\nQuestion: ' +
       prompt
     : prompt
-  const list = messages.slice(-40).map((m) => ({
+  const list = messages.map((m) => ({
     role: m.role === 'user' ? 'user' : 'assistant',
     content: m.content || '',
     images: m.images,
     sounds: m.sounds,
   }))
   list.push({ role: 'user', content: asked, images, sounds })
-  const size = () => list.reduce((n, m) => n + m.content.length + loud(m), 0)
+  const size = () => list.reduce((n, m) => n + bulk(m.content) + loud(m), 0)
   while (list.length > 1 && size() > room) list.splice(0, 2)
   if (system) list.unshift({ role: 'system', content: system })
   return list.map(({ images, sounds, ...m }) =>
@@ -344,35 +398,32 @@ export async function chat({
   try {
     onProgress({ message: 'Thinking…' })
 
-    const history = compose({
-      messages: messages.map((m) => ({
-        ...m,
-        images: projector && can.see ? m.images : undefined,
-        sounds: projector && can.hear ? m.sounds : undefined,
-      })),
-      prompt,
-      system,
-      passages,
-      images,
-      sounds,
-      room: roomFor(file, limit, system),
-    })
-    const res = await fetch(origin + '/v1/chat/completions', {
-      method: 'POST',
-      signal,
-      redirect: 'error',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'ultra',
-        messages: history,
-        stream: true,
-        ...(inspectTokens ? { logprobs: true, top_logprobs: 4 } : {}),
-        temperature,
-        max_tokens: limit,
-        chat_template_kwargs: { enable_thinking: think },
-      }),
-    })
-    if (!res.ok) throw new Error((await res.json()).error?.message || 'Could not start generation.')
+    const past = messages.map((m) => ({
+      ...m,
+      images: projector && can.see ? m.images : undefined,
+      sounds: projector && can.hear ? m.sounds : undefined,
+    }))
+    let res
+    for (let room = roomFor(file, limit, system), attempt = 1; ; room /= 2, attempt++) {
+      res = await post(origin + '/v1/chat/completions', {
+        token,
+        signal,
+        body: {
+          model: 'ultra',
+          messages: compose({ messages: past, prompt, system, passages, images, sounds, room }),
+          stream: true,
+          ...(inspectTokens ? { logprobs: true, top_logprobs: 4 } : {}),
+          temperature,
+          max_tokens: limit,
+          chat_template_kwargs: { enable_thinking: think },
+        },
+      })
+      if (res.ok) break
+      const problem = (await res.json().catch(() => ({}))).error?.message || 'Could not start generation.'
+      if (!/context size|context length|exceeds.*context/i.test(problem)) throw new Error(problem)
+      if (attempt === 4)
+        throw new Error('This message is too long for this model. Shorten it, or choose a larger model.')
+    }
     const reply = await readReply(res.body, {
       insights: inspectTokens ? insights : undefined,
       onUpdate: ({ text, thinking }) =>
@@ -387,6 +438,8 @@ export async function chat({
           : 'The model returned an empty response. Increase the response limit or try another chat model.',
       )
     return text
+  } catch (error) {
+    throw await reasonFor(error, server, signal)
   } finally {
     rest(server)
   }
@@ -528,11 +581,14 @@ export async function diffusion({
     try {
       await launch(join(vendor, folder, exe('sd-cli')), args, options).done
     } catch (error) {
-      if (signal.aborted || folder !== 'sd' || mac || !/vulkan|vk::|device lost|0xc0000/i.test(error.message))
-        throw error
-      chosen = 'sd-cpu'
+      const graphics = mac
+        ? /cannot run the operation|unsupported op|not supported by/i
+        : /vulkan|vk::|device lost|0xc0000|cannot run the operation/i
+      if (signal.aborted || folder !== 'sd' || !graphics.test(error.message)) throw error
       onProgress({ message: 'Switching to the processor…', progress: 0 })
-      await launch(join(vendor, chosen, exe('sd-cli')), args, options).done
+      if (!mac) chosen = 'sd-cpu'
+      const again = mac ? [...args, '--backend', 'cpu'] : args
+      await launch(join(vendor, chosen, exe('sd-cli')), again, options).done
     }
     if (!(await stat(join(outputDir, out))).size) throw new Error('The engine did not create a file.')
     return [out]
@@ -582,40 +638,31 @@ export async function enlarge({ library, input, outputDir, signal, onProgress })
 }
 
 let speaker
-export async function stopSpeaking() {
+function dropVoice() {
   const current = speaker
   speaker = undefined
-  if (!current) return
-  clearTimeout(current.timer)
-  current.runtime.stop()
-  await current.runtime.done.catch(() => {})
+  return retire(current)
 }
+export const stopSpeaking = () => voiceTurn(dropVoice)
 async function speechServer(file, library, song, signal, onProgress) {
-  if (alive(speaker) && speaker.path === file.absolutePath) {
-    clearTimeout(speaker.timer)
-    return speaker
-  }
-  await stopSpeaking()
+  const fits = () => alive(speaker) && speaker.path === file.absolutePath
+  if (fits()) return hold(speaker)
   onProgress({ message: 'Loading the voice…' })
-  const server = await llama(
-    file,
-    {
-      projector: eyes(library, key(file)),
-      port: await privatePort(),
-      token: randomBytes(32).toString('hex'),
-      whole: song,
-    },
-    signal,
-  )
-  const props = await fetch(server.origin + '/props', {
-    headers: { Authorization: 'Bearer ' + server.token },
+  return voiceTurn(async () => {
+    signal?.throwIfAborted()
+    if (fits()) return hold(speaker)
+    await dropVoice()
+    const token = randomBytes(32).toString('hex')
+    const options = { projector: eyes(library, key(file)), port: await privatePort(), token, whole: song }
+    const server = await llama(file, options, signal)
+    const props = await fetch(server.origin + '/props', { headers: { Authorization: 'Bearer ' + token } })
+      .then((r) => r.json())
+      .catch(() => ({}))
+    server.voices = (props.voices || [])
+      .map((v) => (typeof v === 'string' ? v : v.name || v.id))
+      .filter(Boolean)
+    return hold((speaker = server))
   })
-    .then((r) => r.json())
-    .catch(() => ({}))
-  server.voices = (props.voices || [])
-    .map((v) => (typeof v === 'string' ? v : v.name || v.id))
-    .filter(Boolean)
-  return (speaker = server)
 }
 export async function voicesOf(file, library) {
   const server = await speechServer(file, library, false, undefined, () => {})
@@ -623,8 +670,10 @@ export async function voicesOf(file, library) {
   return server.voices
 }
 function restVoice(server) {
+  server.uses--
+  if (speaker !== server || server.uses > 0) return
   clearTimeout(server.timer)
-  server.timer = setTimeout(() => speaker === server && stopSpeaking(), idle)
+  server.timer = setTimeout(stopSpeaking, idle)
   server.timer.unref()
 }
 export async function say({
@@ -649,19 +698,17 @@ export async function say({
         message: song ? 'Composing and singing…' : 'Speaking…',
         ...(parts.length > 1 ? { progress: i / parts.length } : {}),
       })
-      const response = await fetch(server.origin + '/tts', {
-        method: 'POST',
+      const response = await post(server.origin + '/tts', {
+        token: server.token,
         signal,
-        redirect: 'error',
-        headers: { Authorization: 'Bearer ' + server.token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           input: part,
           seed: seed ?? -1,
           ...(voice && !reference && !song ? { voice } : {}),
           ...(song && limit ? { n_predict: limit } : {}),
           ...(speed && speed !== 1 ? { speed } : {}),
           ...(reference ? { speaker_ref_b64: reference.toString('base64') } : {}),
-        }),
+        },
       })
       if (!response.ok) {
         const problem = await response.json().catch(() => ({}))
@@ -670,6 +717,8 @@ export async function say({
       sounds.push(Buffer.from(await response.arrayBuffer()))
     }
     return joinSound(sounds)
+  } catch (error) {
+    throw await reasonFor(error, server, signal)
   } finally {
     restVoice(server)
   }

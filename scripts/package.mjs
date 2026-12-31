@@ -21,7 +21,6 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { createRequire } from 'node:module'
 
 if (process.platform !== 'darwin' || process.arch !== 'arm64')
   throw new Error('Build Ultra on Apple Silicon.')
@@ -43,6 +42,7 @@ if (read(join(electron, 'version')).trim() !== pkg.devDependencies.electron) {
 }
 node('scripts/icon.mjs')
 const adaptive = join(root, 'output/adaptive/Assets.car')
+if (!existsSync(adaptive) && process.env.CI) throw new Error('The dark icon was not built. Xcode is missing.')
 for (const file of [
   'dist/index.html',
   pkg.main,

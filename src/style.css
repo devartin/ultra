@@ -3215,11 +3215,17 @@ summary svg:last-child {
 
 .shown.reel {
   gap: 2px;
-  max-width: 420px;
+  width: min(420px, 100%);
+  margin-left: auto;
+}
+.earlier {
+  align-self: center;
+  margin: 0 auto 18px;
 }
 .shown.reel img {
   flex: 1 1 0;
   min-width: 0;
+  object-fit: cover;
   height: 74px;
   border-radius: 3px;
 }

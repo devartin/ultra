@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -112,7 +113,9 @@ const files = (folder) =>
 mkdirSync(join(root, 'output'), { recursive: true })
 for (const [folder, [repo, tag, license], asset, sum] of engines) {
   const place = join(root, 'vendor', folder)
-  if (existsSync(join(place, license))) continue
+  const stamp = join(place, '.pinned')
+  if (existsSync(join(place, license)) && existsSync(stamp) && readFileSync(stamp, 'utf8') === sum) continue
+  rmSync(place, { recursive: true, force: true })
   const work = mkdtempSync(join(root, 'output/vendor-'))
   const archive = join(work, asset)
   const data = await fetchBytes(`https://github.com/${repo}/releases/download/${tag}/${asset}`)
@@ -146,6 +149,7 @@ for (const [folder, [repo, tag, license], asset, sum] of engines) {
     join(place, license),
     await fetchBytes(`https://raw.githubusercontent.com/${repo}/${tag}/${license}`),
   )
+  writeFileSync(stamp, sum)
   rmSync(work, { recursive: true, force: true })
   console.log(folder + ' ready')
 }

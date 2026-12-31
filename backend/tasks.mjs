@@ -192,7 +192,9 @@ export function variants(repo, files, task) {
 
 export function recommend(list, memory) {
   const rank = (v) => preferred.indexOf(v.quant) + 1 || preferred.length + 1
-  const usable = list.filter((v) => ['chat', 'image', 'video', 'voice'].includes(v.kind))
+  const ready = list.filter((v) => ['chat', 'image', 'video', 'voice'].includes(v.kind))
+  const largest = Math.max(...ready.map((v) => v.size), 0)
+  const usable = ready.filter((v) => v.size * 14 > largest)
   for (const level of ['good', 'tight']) {
     const match = usable
       .filter((v) => fit(v.size, memory) === level)

@@ -509,14 +509,28 @@ const partial =
 export const at = (f) => f.repo + '/' + f.path
 const named = Object.values(companions).map(([repo, path]) => repo + '/' + path)
 
+const encoder =
+  /text[-_]?encoder|(?:^|[-_.\/])te[-_.\/]|upsampler|gemma|mistral|qwen[-_.]?[23][-_.\d]*(?![-_.\d]*image)/i
+const turbo = /turbo/i,
+  base = /(?:^|[-_.\/])base(?=[-_.\/]|$)/i
+const kin = {
+  zimagebase: [turbo, 'zimage'],
+  qwenimage: [turbo, 'qwenturbo'],
+  flux2: [base, 'flux2base'],
+  flux2nine: [base, 'flux2ninebase'],
+  flux3: [base, 'flux3base'],
+}
 export function familyOf({ repo, path }) {
   const id = repo + '/' + path
   if (!weights.test(path) || partial.test(path) || named.includes(id)) return undefined
   const name = path.split('/').at(-1)
-  return (
+  const found =
     families.find((f) => f.match.test(name)) ||
-    families.find((f) => f.match.test(repo) && !/lora|edit|control|inpaint/i.test(id))
-  )
+    (!encoder.test(path) && !/lora|edit|control|inpaint/i.test(id)
+      ? families.find((f) => f.match.test(repo))
+      : undefined)
+  const [hint, closer] = kin[found?.id] || []
+  return hint?.test(id) ? families.find((f) => f.id === closer) : found
 }
 const twinOf = (path) =>
   path.replace(/low(?=[-_ ]?noise)/gi, (word) => (word === 'low' ? 'high' : word === 'LOW' ? 'HIGH' : 'High'))

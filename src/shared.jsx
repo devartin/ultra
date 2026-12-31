@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { packs, installed, key } from '../backend/catalog.mjs'
 export { key }
-import { fit, fitLabel, loaded } from '../backend/tasks.mjs'
+import { fit, fitLabel, loaded, quant } from '../backend/tasks.mjs'
 export const ctx = createContext()
 export const useApp = () => useContext(ctx)
 export const modes = [
@@ -128,8 +128,20 @@ export const launchOptions = (p) => ({
         : key(p.files[0])
       : undefined,
 })
+const plainName = (path) =>
+  (path?.split('/').at(-1) || '')
+    .replace(/\.(gguf|safetensors|sft)$/i, '')
+    .replace(/-\d{5}-of-\d{5}$/, '')
+    .replace(/[-_.](?:UD[-_])?(?:I?Q\d(?:_[A-Z\d]+)*|BF16|FP?16|F32|FP8|INT8)(?=[-_.]|$)/gi, '')
+    .replace(/[-_]+/g, ' ')
+    .trim()
 export const modelName = (path) =>
-  packs.find((p) => key(p.files[0]) === path)?.name || path?.split('/').at(-1)
+  packs.find((p) => key(p.files[0]) === path)?.name || plainName(path) || path?.split('/').at(-1)
+export const labelled = (path, all) => {
+  const name = modelName(path)
+  const twins = all.filter((other) => modelName(other) === name).length > 1
+  return twins ? name + ', ' + (quant(path) || path.split('/').at(-1)) : name
+}
 export function Mark() {
   return (
     <svg viewBox="0 0 44 40" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">

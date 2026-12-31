@@ -31,7 +31,9 @@ export function joinSound(list, pause = 0.16) {
 }
 export function split(text, most = 260) {
   const out = []
-  for (const sentence of text.replace(/\s+/g, ' ').match(/[^.!?。！？]+[.!?。！？]*["”’)]*\s*/g) || []) {
+  for (const sentence of text
+    .replace(/\s+/g, ' ')
+    .match(/.+?(?:[.!?]+["”’)]*(?=\s|$)|[。！？]+["”’)]*|$)\s*/g) || []) {
     let rest = sentence.trim()
     while (rest.length > most) {
       const cut = Math.max(

@@ -4,6 +4,7 @@ import { IconBtn, active, call, clean, useApp } from './shared'
 import { bytesOf, loudness, useRecorder } from './sound'
 import { hush, plain, play, utter as speak } from './attach'
 import { reader } from '../backend/catalog.mjs'
+import { split } from '../backend/sound.mjs'
 
 const words = { listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', paused: 'Paused' }
 
@@ -106,19 +107,31 @@ export default function Talk({ ask, halt, job, close }) {
       })
       return
     }
-    if (!speechSynthesis.getVoices().length) {
+    const silent = () => {
       enter('speaking')
       show({ text: sentence, at: sentence.length })
-      return setTimeout(done, 700 + sentence.length * 45)
+      setTimeout(done, 700 + sentence.length * 45)
     }
-    const speech = new SpeechSynthesisUtterance(sentence)
+    if (t.mute || !speechSynthesis.getVoices().length) return silent()
+    const speech = new SpeechSynthesisUtterance(sentence),
+      turn = t.turn
+    let begun = false
     speech.onstart = () => {
+      begun = true
       enter('speaking')
       show({ text: sentence, at: 0 })
     }
     speech.onboundary = (e) => show({ text: sentence, at: e.charIndex + (e.charLength || 4) })
     speech.onend = speech.onerror = done
     speechSynthesis.speak(speech)
+    if (t.open === 1)
+      setTimeout(() => {
+        if (begun || !t.alive || turn !== t.turn) return
+        t.mute = true
+        speech.onend = speech.onerror = null
+        speechSynthesis.cancel()
+        silent()
+      }, 3000)
   }
   useEffect(() => {
     const t = talk.current
@@ -127,10 +140,10 @@ export default function Talk({ ask, halt, job, close }) {
       over = !active(job)
     t.over = over
     const fresh = text.slice(t.spoken)
-    const ready = over ? fresh : fresh.match(/^[\s\S]*[.!?\n](?=\s|$)/)?.[0] || ''
+    const ready = over ? fresh : fresh.match(/^[\s\S]*(?:[.!?](?=\s)|[。！？\n])/)?.[0] || ''
     if (ready.trim()) {
       t.spoken += ready.length
-      for (const sentence of ready.match(/[^.!?\n]+[.!?]*\s*/g) || []) utter(sentence)
+      for (const line of ready.split('\n')) for (const sentence of split(line)) utter(sentence)
     } else if (over && !t.open) {
       if (job.status === 'failed') {
         warn(job.message)

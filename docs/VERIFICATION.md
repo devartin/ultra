@@ -8,6 +8,8 @@ Offline tests run on macOS, Windows and Linux.
 
 The Mac, Windows and Linux installers are installed on clean machines. The [smoke test](../scripts/smoke.mjs) then uses the installed app to download a model, chat, answer from a PDF, speak with a system voice and ZONOS3-Mini, transcribe a recording, take dictation, hold a spoken conversation, enlarge a picture, run a page written by a model, make an image, make a picture inside a chat, remove a background, build a 3D model, think before answering with Qwen3 4B, describe a photo with a vision model, and share a model with another program.
 
+A second set of machines runs the newest kinds of model from start to finish: an omni model that is given a recording, a picture and a video; Kokoro speech; a FLUX.2 picture and a FLUX.2 edit; and, where there is enough memory, a Wan 2.2 video made from a photo and a short YuE2 song. [Supported models](MODELS.md) lists which families we have run and which follow the engine's documentation only.
+
 The Mac app is also checked by hand on an M2 Pro with 16 GB.
 
 ## Measured on an M2 Pro with 16 GB
@@ -23,5 +25,6 @@ The Mac app is also checked by hand on an M2 Pro with 16 GB.
 ## Not tested yet
 
 - Graphics cards on Windows and Linux. Ultra uses Vulkan when it finds it and otherwise the processor.
-- SDXL checkpoints, gated downloads and a full video on Windows or Linux.
+- SDXL checkpoints and gated downloads.
+- Model families marked "Not yet" in [Supported models](MODELS.md).
 - Screen readers.

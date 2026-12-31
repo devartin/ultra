@@ -238,7 +238,13 @@ if (full) {
   })
   await step('talk', async () => {
     await button('Talk').click()
-    await page.locator('.is-speaking').waitFor({ timeout: 180000 })
+    await page
+      .locator('.is-speaking')
+      .waitFor({ timeout: 180000 })
+      .catch(async (error) => {
+        await page.keyboard.press('Escape')
+        throw error
+      })
     await page.waitForTimeout(1500)
     await page.screenshot({ path: join(place, 'talking.png') })
     await page.keyboard.press('Escape')

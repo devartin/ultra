@@ -14,12 +14,13 @@ export class Queue {
       const saved = readFileSync(this.path, 'utf8')
       try {
         const jobs = JSON.parse(saved)
-        if (!Array.isArray(jobs) || jobs.some((job) => !job || typeof job.id !== 'string'))
-          throw new Error('Invalid history')
-        this.jobs = jobs
+        if (!Array.isArray(jobs)) throw new Error('Invalid history')
+        this.jobs = jobs.filter((job) => typeof job?.id === 'string' && typeof job.mode === 'string')
+        this.damaged = this.jobs.length < jobs.length
       } catch {
-        renameSync(this.path, join(root, 'history-damaged-' + Date.now() + '.json'))
+        this.damaged = true
       }
+      if (this.damaged) renameSync(this.path, join(root, 'history-damaged-' + Date.now() + '.json'))
     }
     for (const job of this.jobs)
       if (active(job)) Object.assign(job, { status: 'cancelled', message: 'Interrupted when Ultra closed' })
@@ -29,10 +30,15 @@ export class Queue {
   }
 
   publish(save = true, job) {
-    if (save) {
-      writeFileSync(this.path + '.tmp', JSON.stringify(this.jobs), { mode: 0o600 })
-      renameSync(this.path + '.tmp', this.path)
-    }
+    if (save)
+      try {
+        writeFileSync(this.path + '.tmp', JSON.stringify(this.jobs), { mode: 0o600 })
+        renameSync(this.path + '.tmp', this.path)
+        this.unsaved = false
+      } catch (error) {
+        this.unsaved = true
+        console.error('History was not saved: ' + error.message)
+      }
     this.notify(save ? this.jobs : [job], save)
   }
   add(details, task) {
@@ -40,7 +46,7 @@ export class Queue {
     if (this.work.size >= 20) throw new Error('The queue is full. Wait for a job to finish.')
     const job = {
       ...details,
-      id: randomUUID(),
+      id: details.id || randomUUID(),
       status: 'queued',
       created: Date.now(),
       progress: 0,
@@ -49,6 +55,12 @@ export class Queue {
     this.jobs.unshift(job)
     this.work.set(job.id, { task, controller: new AbortController() })
     this.publish()
+    if (this.unsaved) {
+      this.jobs.shift()
+      this.work.delete(job.id)
+      this.notify(this.jobs, true)
+      throw new Error('Ultra could not save to your disk. Free up some space, then try again.')
+    }
     this.run()
     return job.id
   }
@@ -85,7 +97,7 @@ export class Queue {
     }
     const outputDir = join(this.root, 'outputs', job.id)
     try {
-      if (job.mode !== 'setup') mkdirSync(outputDir, { mode: 0o700 })
+      if (job.mode !== 'setup') mkdirSync(outputDir, { recursive: true, mode: 0o700 })
       const result = await task({ outputDir, signal, onProgress })
       signal.throwIfAborted()
       Object.assign(job, result, { status: 'done', message: 'Complete', progress: 1 })

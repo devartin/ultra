@@ -7,8 +7,9 @@ Only the latest release receives fixes.
 ## How Ultra limits risk
 
 - The interface runs sandboxed, without access to Node.js, and cannot open other websites.
-- Downloads come from Hugging Face only and are checked against published hashes.
-- Local engines listen on your own computer only and need a random key.
+- Pages opened with **Run it** are sealed off from the network, your files and the rest of Ultra.
+- Models come from Hugging Face and are checked against its published hashes. Optional tools come from GitHub and the Python Package Index, at pinned versions with known hashes.
+- Local engines listen on your own computer only. Ultra's own engines need a random key. The optional ComfyUI engine has no key, so other programs on your computer can use it while it runs.
 - Hugging Face tokens stay in memory and are gone when you quit.
 
 Model files, ComfyUI extensions and community projects come from other people. Install the ones you trust.

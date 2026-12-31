@@ -461,7 +461,7 @@ function watchProgress(baseUrl, clientId, id, onProgress) {
 }
 
 async function poll(api, id, signal) {
-  for (;;) {
+  for (let missing = 0, turn = 1; ; turn++) {
     const entry = (await api('/history/' + id, { signal }))[id]
     if (entry) {
       const status = entry.status
@@ -477,6 +477,14 @@ async function poll(api, id, signal) {
         )
       }
       return entry.outputs
+    }
+    if (turn % 5 === 0) {
+      const queue = await api('/queue', { signal }).catch(() => null)
+      const known = [...(queue?.queue_running || []), ...(queue?.queue_pending || [])].some(
+        (j) => j?.[1] === id,
+      )
+      missing = !queue || known ? 0 : missing + 1
+      if (missing > 2) throw new Error('This job was removed in ComfyUI.')
     }
     await wait(1000, null, { signal })
   }

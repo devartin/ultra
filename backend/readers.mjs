@@ -13,7 +13,26 @@ const tidy = (text) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 
+export function readText(data, declared) {
+  const mark = data.subarray(0, 3).toString('hex')
+  if (mark.startsWith('fffe')) return new TextDecoder('utf-16le').decode(data)
+  if (mark.startsWith('feff')) return new TextDecoder('utf-16be').decode(data)
+  if (declared)
+    try {
+      return new TextDecoder(declared).decode(data)
+    } catch {}
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(data)
+  } catch {
+    if (data.includes(0)) throw new Error('Ultra can read PDF, Word, web page and plain text files.')
+    return new TextDecoder('windows-1252').decode(data)
+  }
+}
+const charset = (data) =>
+  data.toString('latin1', 0, 2048).match(/<meta[^>]+charset\s*=\s*["']?([\w-]+)/i)?.[1]
 export function unzip(data, wanted) {
+  if (data.toString('latin1', 0, 2) !== 'PK')
+    throw new Error('This document could not be opened. If it has a password, remove it first.')
   const end = data.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]))
   if (end < 0) throw new Error('This document could not be opened.')
   let at = data.readUInt32LE(end + 16)
@@ -70,7 +89,7 @@ export async function readPages(ext, data) {
           .replace(/<\/text:(p|h)>/g, '\n\n'),
       ),
     ]
-  if (ext === '.html' || ext === '.htm') return [html(data.toString('utf8'))]
+  if (ext === '.html' || ext === '.htm') return [html(readText(data, charset(data)))]
   if (ext === '.rtf') return [rtf(data.toString('latin1'))]
   if (ext === '.doc' || ext === '.webarchive')
     throw new Error('Save this file as PDF, Word (.docx) or text, then add it again.')

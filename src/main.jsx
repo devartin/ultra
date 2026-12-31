@@ -653,4 +653,12 @@ function App() {
 }
 const quick = location.hash === '#quick'
 if (quick) document.documentElement.classList.add('floating')
-createRoot(document.getElementById('root')).render(quick ? <Quick /> : <App />)
+createRoot(document.getElementById('root')).render(
+  quick ? (
+    <ctx.Provider value={{ flash() {} }}>
+      <Quick />
+    </ctx.Provider>
+  ) : (
+    <App />
+  ),
+)

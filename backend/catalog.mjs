@@ -99,13 +99,17 @@ export const key = (f) => f.repo + '/' + f.path
 export const fileFor = (library, file) =>
   library.find((f) => key(f) === key(file) && (!file.size || file.size === f.size))
 export const installed = (library, pack) => pack.files.every((f) => fileFor(library, f))
+const helper =
+  /mmproj|vision-encoder|vocab|dense[-_]?only|(?:^|\/)(?:mtp|dflash|dspark|eagle\d?|ple|imatrix)(?:[-_][^/]*)?\.gguf$|(?:[-_](?:dflash\d?|dspark|draft)|(?:^|[-_./])lora|[-_.]imatrix)\.gguf$|(?:^|[-_./])lora[-_]|(?:^|[-_./])(?:dflash\d?|dspark|draft|cvec)(?=[-_./])/i
+const other =
+  /umt5|t5-v1|kokoro|yue2|minimax[-_]?(?:music|h3)|[-_]tts|[-_]asr|voxcpm|chatterbox|z[-_]?image|flux[-_.]?[123](?!\d)|flux[-_.](?:schnell|dev|klein)|qwen[-_]?image|krea[-_.]?2|ernie[-_]image|ideogram|chroma[-_.]?(?:1|unlocked)|(?:moss|longcat)[-_]?image|ltx[-_.]?2|wan[-_.]?2[-_.]/i
 export const isChat = (f) =>
-  !familyOf(f) &&
   f.chat !== false &&
   /\.gguf$/i.test(f.path) &&
-  !/ZONOS|umt5|t5-v1|mmproj|kokoro|yue2|minimax-?music|[-_]tts|[-_]asr|voxcpm|chatterbox|z[-_]?image|flux|qwen[-_]?image|krea|ernie-image|ideogram|chroma|moss[-_]?image|longcat[-_]?image|ltx[-_.]?2|minimax[-_]?h3|minimax_h3|imatrix|vision-encoder|triposr|wan2[.\-]/i.test(
-    key(f),
-  ) &&
+  !familyOf(f) &&
+  !/ZONOS|triposr/i.test(f.repo) &&
+  !helper.test(f.path) &&
+  !other.test(f.path) &&
   !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(f.path)
 export const isImage = (f) =>
   /\.safetensors$/i.test(f.path) &&
@@ -113,10 +117,24 @@ export const isImage = (f) =>
     key(f),
   )
 
+const stem = (path) =>
+  path
+    .split('/')
+    .at(-1)
+    .toLowerCase()
+    .replace(/\.gguf$/, '')
+    .replace(/[-_.]?mmproj[-_.]?/, '')
+    .replace(/(?:^|[-_.])(?:ud|i?q\d\w*|bf16|fp?16|f32|\d{5}-of-\d{5})(?=[-_.]|$)/g, '')
 export const eyes = (library, model) => {
   const file = library.find((f) => key(f) === model)
+  if (!file) return undefined
+  const near = library.filter((f) => f.repo === file.repo && /\.gguf$/i.test(f.path))
+  const found = near.filter((f) => /mmproj/i.test(f.path))
+  if (file.repo !== 'Local/Imports') return found[0]
+  const name = stem(file.path)
   return (
-    file && library.find((f) => f.repo === file.repo && /mmproj/i.test(f.path) && /\.gguf$/i.test(f.path))
+    found.find((f) => stem(f.path) && (name.startsWith(stem(f.path)) || stem(f.path).startsWith(name))) ||
+    (near.length === found.length + 1 ? found.find((f) => !stem(f.path)) : undefined)
   )
 }
 export const senses = (library, model) => {
@@ -133,7 +151,7 @@ export const isSong = (path) => /yue-?2|music-?3|minimax-?music/i.test(path)
 
 export const reader = (library) => {
   const file = speakers(library)
-    .filter((f) => !isSong(key(f)) && !/base|clone/i.test(f.path))
+    .filter((f) => !isSong(key(f)) && !isChat(f) && !/base|clone/i.test(f.path))
     .sort((a, b) => a.size - b.size)[0]
   return file ? key(file) : ''
 }

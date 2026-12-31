@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
-import { statfs, writeFile, readFile, lstat, cp, rm } from 'node:fs/promises'
+import { statfs, writeFile, readFile, lstat, cp, mkdir, rename, rm } from 'node:fs/promises'
 import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Queue, active } from './queue.mjs'
@@ -21,6 +21,7 @@ import {
   roomFor,
   say,
   stopSpeaking,
+  bulk,
   voicesOf,
 } from './native.mjs'
 import { filesKey } from './tasks.mjs'
@@ -193,7 +194,7 @@ export function createService(root, notify) {
   const documents = createDocuments(root)
   const memory = createMemory(root)
   const inUse = () => new Set(queue.jobs.flatMap((j) => j.documents?.map((f) => f.id) || []))
-  documents.prune(inUse()).catch(() => {})
+  if (!queue.damaged) documents.prune(inUse()).catch(() => {})
   const prefsFile = join(root, 'settings.json')
   let settings = { comfy: 8188, trellis: 7860, inside: 8642, '4d': 7861, api: 8765 }
   const readPrefs = readFile(prefsFile, 'utf8')
@@ -201,6 +202,10 @@ export function createService(root, notify) {
       settings = { ...settings, ...JSON.parse(data) }
     })
     .catch(() => {})
+  const savePrefs = async (next) => {
+    await writeFile(prefsFile + '.tmp', JSON.stringify(next), { mode: 0o600 })
+    await rename(prefsFile + '.tmp', prefsFile)
+  }
   const voices = systemVoices().catch(() => [])
   let token = '',
     workerToken = ''
@@ -375,7 +380,7 @@ export function createService(root, notify) {
     const last = all.findLast((j) => j.digest)?.digest
     const recent = last ? all.slice(all.findIndex((j) => j.id === last.after) + 1) : all
     const room = file ? roomFor(file, opts.maxTokens, opts.system) : 0
-    if (!file || recent.length < 5 || talk(recent).length + opts.prompt.length < room * 0.7)
+    if (!file || recent.length < 5 || bulk(talk(recent)) + bulk(opts.prompt) < room * 0.7)
       return { digest: last, earlier: recent }
     const older = recent.slice(0, -3)
     ctx.onProgress({ message: 'Looking back over the conversation…' })
@@ -394,7 +399,8 @@ export function createService(root, notify) {
           {
             role: 'user',
             content:
-              ((last ? 'Notes so far:\n' + last.text + '\n\n' : '') + talk(older)).slice(-room) +
+              (last ? 'Notes so far:\n' + last.text + '\n\n' : '') +
+              talk(older).slice(-Math.max(1500, room - (last?.text.length || 0))) +
               '\n\nWrite the updated notes.',
           },
         ],
@@ -462,16 +468,26 @@ export function createService(root, notify) {
     if (mask && !input) throw new Error('Choose the picture to change first.')
     if (mask) opts.changed = true
     const fact = mode === 'chat' && !d.compare ? worthKeeping(prompt) : ''
-    if (fact) {
-      memory.add(fact)
-      opts.remembered = fact
-    }
+    if (fact)
+      try {
+        memory.add(fact)
+        opts.remembered = fact
+      } catch (error) {
+        console.error('A note was not kept: ' + error.message)
+      }
+    const origin = d.replace || d.from
     const prior =
-      mode === 'chat' && d.replace
-        ? queue.jobs.find((j) => j.id === d.replace && j.mode === 'chat')
-        : undefined
-    if (prior && active(prior)) throw new Error('Stop this job first.')
+      mode === 'chat' && origin ? queue.jobs.find((j) => j.id === origin && j.mode === 'chat') : undefined
+    const replaced = d.replace ? prior : undefined
+    if (replaced && active(replaced)) throw new Error('Stop this job first.')
+    const first = replaced && (queue.jobs.find((j) => j.id === replaced.replaces) || replaced)
+    const attempts = () =>
+      first ? queue.jobs.filter((j) => j.id === first.id || j.replaces === first.id) : []
+    const repeat = attempts().find(active)
+    if (repeat) return repeat.id
+    if (first) opts.replaces = first.id
     if (prior?.documents) opts.documents = prior.documents
+    if (prior?.film) opts.film = true
     const pictures = prior?.images
       ? await Promise.all(
           prior.images.map(async (name) => ({
@@ -499,14 +515,24 @@ export function createService(root, notify) {
     if (noises.length) opts.sounds = noises.map((_, i) => 'sound-' + (i + 1) + '.wav')
     if (pictures.length) opts.images = pictures.map((p, i) => 'picture-' + (i + 1) + extname(p.name))
     const title = (opts.asked || prompt).slice(0, 100) || basename(d.input?.name || input?.name || 'Untitled')
-    const id = queue.add({ ...opts, title, thread, hasInput: !!input }, async (ctx) => {
+    const id = randomUUID()
+    const folder = join(root, 'outputs', id)
+    if (pictures.length || noises.length) {
+      await mkdir(folder, { recursive: true, mode: 0o700 })
+      for (const [i, name] of (opts.images || []).entries())
+        await writeFile(join(folder, name), pictures[i].data)
+      for (const [i, name] of (opts.sounds || []).entries())
+        await writeFile(join(folder, name), noises[i].data)
+    }
+    const task = async (ctx) => {
       const args = { ...opts, ...ctx, root, input, mask, library: await hub.list() }
-      const turns = (skip) =>
+      const turns = (skip = []) =>
         queue.jobs
           .filter(
             (j) =>
               j.thread === thread &&
-              j.id !== skip &&
+              !skip.includes(j.id) &&
+              !(j.replaces && queue.jobs.some((k) => k.id === j.replaces)) &&
               (j.status === 'done' || (j.status === 'cancelled' && j.text)),
           )
           .reverse()
@@ -544,24 +570,19 @@ export function createService(root, notify) {
           'data:image/' + extname(name).slice(1).replace('jpg', 'jpeg') + ';base64,' + data.toString('base64')
         const images = []
         for (const [i, name] of (opts.images || []).entries()) {
-          await writeFile(join(ctx.outputDir, name), pictures[i].data)
           images.push(url(name, pictures[i].data))
         }
 
         const file = args.library.find((f) => key(f) === opts.model && isChat(f))
         const known = [opts.system, memory.brief()].filter(Boolean).join('\n\n')
-        const { digest, earlier } = await condense(turns(prior?.id), file, opts, ctx)
+        const { digest, earlier } = await condense(turns(attempts().map((j) => j.id)), file, opts, ctx)
         args.system = [known, digest && 'Notes from earlier in this conversation:\n' + digest.text]
           .filter(Boolean)
           .join('\n\n')
 
         const sounds = []
-        for (const [i, name] of (opts.sounds || []).entries()) {
-          await writeFile(join(ctx.outputDir, name), noises[i].data)
-          sounds.push(noises[i].data.toString('base64'))
-        }
-        if (opts.film || prior?.film)
-          args.prompt = 'The pictures are frames from one video, in order.\n\n' + prompt
+        for (const { data } of noises) sounds.push(data.toString('base64'))
+        if (opts.film) args.prompt = 'The pictures are frames from one video, in order.\n\n' + prompt
         const seen = earlier.findLast((j) => j.images?.length || j.sounds?.length)
         const messages = []
         for (const j of earlier) {
@@ -590,6 +611,9 @@ export function createService(root, notify) {
         }
         const text = await chat({ ...args, messages, insights, stats, passages, images, sounds })
         await writeFile(join(ctx.outputDir, 'response.md'), text)
+        ctx.signal.throwIfAborted()
+        const old = attempts().filter((j) => j.id !== id)
+        if (old.length) await removeJobs(old.map((j) => j.id)).catch(() => {})
         const sources = passages.map((p) => ({ name: p.name, page: p.page, text: excerpt(p.text, prompt) }))
         return {
           text,
@@ -648,9 +672,13 @@ export function createService(root, notify) {
           baseUrl: url(settings.comfy),
         })
       return { files, ...(rewritten ? { prompt: rewritten } : {}) }
-    })
-    if (prior) await removeJobs([prior.id])
-    return id
+    }
+    try {
+      return queue.add({ ...opts, id, title, thread, hasInput: !!input }, task)
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true })
+      throw error
+    }
   }
   const sketches = ['preview.png', 'preview.webp']
   async function output(id, name) {
@@ -672,7 +700,14 @@ export function createService(root, notify) {
     const jobs = queue.jobs.filter((j) => ids.includes(j.id))
     if (jobs.some(active)) throw new Error('Stop this job first.')
     if (jobs.length !== ids.length) throw new Error('Unknown item.')
-    for (const id of ids) await queue.remove(id)
+    for (const id of ids) {
+      const at = queue.jobs.findIndex((j) => j.id === id)
+      const { thread } = queue.jobs[at]
+      const before = thread && queue.jobs.slice(at + 1).find((j) => j.thread === thread)
+      for (const j of queue.jobs)
+        if (j.digest?.after === id) j.digest = before ? { ...j.digest, after: before.id } : undefined
+      await queue.remove(id)
+    }
 
     const used = inUse()
 
@@ -699,6 +734,8 @@ export function createService(root, notify) {
       const library = await hub.list()
       const file = speakers(library).find((f) => key(f) === model)
       if (!file) throw new Error('Choose a downloaded voice model.')
+      if (queue.jobs.some((j) => j.mode === 'voice' && j.status === 'running'))
+        throw new Error('Wait for the current voice job to finish first.')
       return say({
         file,
         library,
@@ -710,6 +747,8 @@ export function createService(root, notify) {
     async dictate({ data }) {
       if (!data?.byteLength || data.byteLength > 60 * 1024 ** 2)
         throw new Error('That recording is too long. Use Listen instead.')
+      if (queue.jobs.some((j) => j.mode === 'listen' && j.status === 'running'))
+        throw new Error('Ultra is writing down a recording. Dictation is free again when it finishes.')
       const place = join(root, 'outputs', 'dictation-' + randomUUID() + '.webm')
       try {
         await writeFile(place, Buffer.from(data), { mode: 0o600 })
@@ -783,13 +822,17 @@ export function createService(root, notify) {
       await readPrefs
       const file = (await hub.list()).find((f) => key(f) === model && isChat(f))
       if (!file) throw new Error('Choose an installed chat model.')
+      if (busy()) throw new Error('Wait for the current job to finish first.')
       if (!settings.apiKey) {
         settings = { ...settings, apiKey: 'ultra-' + randomBytes(18).toString('hex') }
-        await writeFile(prefsFile, JSON.stringify(settings), { mode: 0o600 })
+        await savePrefs(settings)
       }
       await share(file, port(settings.api), settings.apiKey, AbortSignal.timeout(180_000))
     },
-    stopSharing,
+    async stopSharing() {
+      if (busy()) throw new Error('Wait for the current job to finish first.')
+      await stopSharing()
+    },
     async clearPartial() {
       if (queue.jobs.some(active)) throw new Error('Wait for the queue to finish.')
       await hub.partials(true)
@@ -799,7 +842,7 @@ export function createService(root, notify) {
         throw new Error('Wait for the queue to finish before deleting model files.')
       if (sharing()?.model === repo + '/' + path)
         throw new Error('Stop sharing this model with other apps before deleting it.')
-      await releaseChat()
+      await Promise.all([releaseChat(), stopSpeaking()])
       await hub.remove({ repo, path })
     },
     async settings(data) {
@@ -809,7 +852,7 @@ export function createService(root, notify) {
         if (!['apiKey', 'quick'].includes(name) && data[name] != null) next[name] = port(data[name])
       if (typeof data.quick === 'boolean') next.quick = data.quick
       if (data.token !== undefined) token = String(data.token).trim()
-      await writeFile(prefsFile, JSON.stringify(next), { mode: 0o600 })
+      await savePrefs(next)
       if (settings['4d'] !== next['4d']) workerToken = ''
       settings = next
     },

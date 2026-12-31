@@ -283,7 +283,7 @@ async function transfer(part, file, repo, { token, signal, onProgress }) {
 
 export function createHub(dataRoot) {
   const root = resolve(dataRoot)
-  const active = new Set()
+  const active = new Map()
   const headers = new Map()
 
   async function local({ repo, path }, create) {
@@ -301,8 +301,13 @@ export function createHub(dataRoot) {
     signal?.throwIfAborted()
     const absolutePath = await local(options, true)
     const key = absolutePath.toLowerCase().normalize()
-    if (active.has(key)) throw new Error('This file is already downloading.')
-    active.add(key)
+    const stopped = new Promise((_, reject) =>
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    )
+    stopped.catch(() => {})
+    while (active.has(key)) await Promise.race([active.get(key), stopped])
+    let finished
+    active.set(key, new Promise((resolve) => (finished = resolve)))
     try {
       const file = options.entry || (await manifest(options)).find((f) => f.path === path)
       if (!file) throw new Error('File not found in this repository.')
@@ -338,6 +343,7 @@ export function createHub(dataRoot) {
       return result
     } finally {
       active.delete(key)
+      finished()
     }
   }
 

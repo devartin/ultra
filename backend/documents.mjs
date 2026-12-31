@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promi
 import { extname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { mac } from './platform.mjs'
-import { readPages } from './readers.mjs'
+import { readPages, readText } from './readers.mjs'
 
 const run = promisify(execFile)
 const limits = { maxBuffer: 80 * 1024 ** 2, timeout: 60_000 }
@@ -28,11 +28,12 @@ async function pagesOf(path, ext, data, native) {
     if (result.error) throw new Error(result.error)
     return result.pages
   }
-  if (native && ['.doc', '.docx', '.rtf', '.odt', '.html', '.htm', '.webarchive'].includes(ext)) {
+  if (native && ['.docx', '.odt', '.html', '.htm'].includes(ext)) return readPages(ext, data)
+  if (native && ['.doc', '.rtf', '.webarchive'].includes(ext)) {
     const args = ['-convert', 'txt', '-stdout', '-noload', '-encoding', 'UTF-8', path]
     return [(await run('/usr/bin/textutil', args, limits)).stdout]
   }
-  const text = data.toString('utf8')
+  const text = readText(data)
   if (text.includes('\0')) throw new Error('Ultra can read PDF, Word, web page and plain text files.')
   return [text]
 }
@@ -64,7 +65,7 @@ const plain = new Set(
 const terms = (text) =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
     .filter((w) => !plain.has(w))
-    .map((w) => (w.length > 4 ? w.replace(/(ies|es|s|ing|ed)$/, '') : w))
+    .map((w) => (w.length > 3 ? w.replace(/(ies|es|s|ing|ed|e|y)$/, '') : w))
 
 export function find(chunks, question, room) {
   const total = chunks.reduce((n, c) => n + c.text.length, 0)

@@ -1,5 +1,5 @@
 import { mac, machine } from './system'
-import React, { useLayoutEffect, useMemo, memo, useRef, useState, useEffect } from 'react'
+import React, { useCallback, useLayoutEffect, useMemo, memo, useRef, useState, useEffect } from 'react'
 import Markdown from 'react-markdown'
 import {
   ArrowUp,
@@ -34,6 +34,7 @@ import {
   IconBtn,
   Status,
   modelName,
+  labelled,
   talks,
   finished,
   progressNote,
@@ -323,6 +324,170 @@ function painting(file, memory) {
   }
   return { steps: 16, ...(/xl|illustrious|pony|noob/i.test(file.path) ? { width: 1024, height: 1024 } : {}) }
 }
+const Threads = memo(function Threads({ list, thread, fresh }) {
+  const { go } = useApp()
+  return (
+    <nav className="threads" aria-label="Conversations">
+      <button className="btn" onClick={fresh}>
+        <Plus />
+        New chat
+      </button>
+      {list.map((j) => (
+        <button
+          className="thread"
+          key={j.thread}
+          aria-current={j.thread === thread ? 'true' : undefined}
+          onClick={() => go('chat', { thread: j.thread, model: j.model })}
+        >
+          <b className="ellipsis">{j.title}</b>
+          <span className="sub">{when(j.created)}</span>
+        </button>
+      ))}
+    </nav>
+  )
+})
+const Exchange = memo(function Exchange({ job: j, last, waiting, revising, note, acts }) {
+  const { state, go, request, confirm } = useApp()
+  return (
+    <div className={'exchange ' + (active(j) ? 'arriving' : '')}>
+      {j.images?.length > 0 && (
+        <div className={'shown ' + (j.film ? 'reel' : '')}>
+          {j.images.map((name) => (
+            <img key={name} src={media(j, name)} alt="" />
+          ))}
+        </div>
+      )}
+      {j.sounds?.map((name) => (
+        <div className="heard" key={name}>
+          <Player src={media(j, name)} />
+        </div>
+      ))}
+      {revising ? (
+        <Revise
+          text={j.prompt}
+          save={(text) => acts.current.resend(j, text)}
+          close={() => acts.current.revise(null)}
+        />
+      ) : (
+        <div className="said">
+          {j.mode === 'chat' && !active(j) && !waiting && (
+            <IconBtn label="Edit message" onClick={() => acts.current.revise(j.id)}>
+              <Pencil />
+            </IconBtn>
+          )}
+          <div className="bubble selectable">{j.asked || j.prompt}</div>
+        </div>
+      )}
+      {j.remembered && (
+        <button className="kept" onClick={() => go('settings')}>
+          <Check /> Remembered for next time
+        </button>
+      )}
+      {j.mode !== 'chat' ? (
+        <div className="made">
+          <Result job={j} />
+        </div>
+      ) : (
+        <>
+          <span className="sub">{modelName(j.model)}</span>
+          {j.thinking && (
+            <details className="thinking selectable">
+              <summary>
+                {active(j) && !j.text ? 'Follow its thinking' : 'How it got there'} <ChevronDown />
+              </summary>
+              <p>{j.thinking}</p>
+            </details>
+          )}
+          <div className="prose selectable">
+            <Reply text={j.text || ''} live={active(j)} />
+          </div>
+          {j.sources?.length > 0 && !active(j) && (
+            <details className="sources">
+              <summary>
+                {j.sources.length === 1 ? '1 passage used' : j.sources.length + ' passages used'}{' '}
+                <ChevronDown />
+              </summary>
+              <ol>
+                {j.sources.map((s, n) => (
+                  <li key={n} className="selectable">
+                    <b>
+                      {s.name}
+                      {s.page > 0 && ', page ' + s.page}
+                    </b>
+                    <p>{s.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+          {j.insights?.length > 0 && <Tokens rows={j.insights} />}
+          {!finished(j) ? (
+            <>
+              {active(j) ? !j.text && <Wave text={note} /> : <Status job={j} />}
+              {!active(j) && last && (
+                <button className="btn" onClick={() => acts.current.again(j)}>
+                  <RotateCcw />
+                  Try again
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="row">
+              {last && (
+                <IconBtn label="Regenerate answer" onClick={() => acts.current.again(j)}>
+                  <RotateCcw />
+                </IconBtn>
+              )}
+              <CopyBtn text={j.text} />
+              <Speak text={j.text} />
+              <IconBtn
+                label="Send to Voice"
+                onClick={() =>
+                  go('voice', {
+                    initial: j.text,
+                    preset:
+                      state.zonos.ready && j.text.length <= 1000
+                        ? 'zonos'
+                        : reader(state.library)
+                          ? 'speech'
+                          : 'system',
+                  })
+                }
+              >
+                <AudioLines />
+              </IconBtn>
+              {j.files?.length > 0 && (
+                <IconBtn
+                  label="Export Markdown"
+                  onClick={() => request('save', { id: j.id, name: j.files[0] })}
+                >
+                  <Download />
+                </IconBtn>
+              )}
+              <IconBtn
+                label="Delete exchange"
+                onClick={() =>
+                  confirm(
+                    'Delete exchange?',
+                    'The prompt and its answer will be removed from this conversation.',
+                    () => request('removeJob', { id: j.id }),
+                  )
+                }
+              >
+                <Trash2 />
+              </IconBtn>
+              {j.status === 'cancelled' ? (
+                <span className="sub push">Stopped early</span>
+              ) : (
+                j.speed > 0 && <span className="sub push">{j.speed.toFixed(0)} tokens/s</span>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+})
 function Chat() {
   const { state, request, go, opts, flash, confirm } = useApp()
   const models = state.library.filter(isChat)
@@ -349,7 +514,15 @@ function Chat() {
     [editing, edit] = useState(null),
     [advanced, toggle] = useState(opts.preset === 'tokens'),
     [inspectTokens, inspect] = useState(opts.preset === 'tokens')
-  const jobs = state.jobs.filter((j) => (thread && j.thread === thread) || j.id === submitted).reverse()
+  const turns = state.jobs.filter((j) => (thread && j.thread === thread) || j.id === submitted)
+  const redoing = turns.find((j) => j.replaces && active(j))
+  const jobs = turns
+    .filter((j) => !redoing || j === redoing || ![j.id, j.replaces].includes(redoing.replaces))
+    .reverse()
+  const [shownTurns, showTurns] = useState(40)
+  useEffect(() => showTurns(40), [thread])
+  const acts = useRef({}),
+    sending = useRef(false)
   const { view, log, stick, away, latest: jump } = useFollow()
   const [literal, answerInWords] = useState(false),
     [revising, revise] = useState(null),
@@ -428,7 +601,7 @@ function Chat() {
       }
     }
   }
-  async function resend(job, text) {
+  async function branch(job, text) {
     revise(null)
     if (!text.trim() || waiting) return
     const next = await request('fork', { id: job.id })
@@ -440,6 +613,7 @@ function Chat() {
       thread: typeof next === 'string' ? next : '',
       prompt: text.trim(),
       documents: job.documents,
+      from: job.id,
     })
     if (id) update(id)
   }
@@ -473,12 +647,26 @@ function Chat() {
           (j.text || '_Made a picture: ' + j.prompt + '_'),
       )
       .join('\n\n---\n\n')
-  async function again(job) {
-    if (waiting || !models.length) return
-    stick.current = true
-    const id = await request('generate', { ...options, prompt: job.prompt, replace: job.id })
-    if (id) update(id)
+  async function once(work) {
+    if (sending.current) return
+    sending.current = true
+    try {
+      return await work()
+    } finally {
+      sending.current = false
+    }
   }
+  const again = (job) =>
+    once(async () => {
+      if (waiting || !models.length) return
+      stick.current = true
+      const id = await request('generate', { ...options, prompt: job.prompt, replace: job.id })
+      if (id) update(id)
+    })
+  const resend = (job, text) => once(() => branch(job, text))
+  const send = (text) => once(() => deliver(text))
+  acts.current = { again, resend, revise, model }
+  const fresh = useCallback(() => go('chat', { model: acts.current.model, fresh: true }), [])
   const options = {
     mode: 'chat',
     preset: 'chat',
@@ -491,7 +679,7 @@ function Chat() {
     maxTokens,
     inspectTokens,
   }
-  async function send(text = draft || defaults) {
+  async function deliver(text = draft || defaults) {
     if (!text.trim() || waiting || !models.length) return
     stick.current = true
     const last = jobs.findLast((j) => j.text)
@@ -559,23 +747,7 @@ function Chat() {
           }}
         />
       )}
-      <nav className="threads" aria-label="Conversations">
-        <button className="btn" onClick={() => go('chat', { model, fresh: true })}>
-          <Plus />
-          New chat
-        </button>
-        {conversations.map((j) => (
-          <button
-            className="thread"
-            key={j.thread}
-            aria-current={j.thread === thread ? 'true' : undefined}
-            onClick={() => go('chat', { thread: j.thread, model: j.model })}
-          >
-            <b className="ellipsis">{j.title}</b>
-            <span className="sub">{when(j.created)}</span>
-          </button>
-        ))}
-      </nav>
+      <Threads list={conversations} thread={thread} fresh={fresh} />
       <div className="talk">
         <header>
           <h1 className="ellipsis">{jobs[0]?.title || 'New chat'}</h1>
@@ -585,7 +757,7 @@ function Chat() {
               <select value={model} aria-label="Chat model" onChange={(e) => setModel(e.target.value)}>
                 {models.map((f) => (
                   <option value={key(f)} key={key(f)}>
-                    {modelName(key(f)) + powers(senses(state.library, key(f)))}
+                    {labelled(key(f), models.map(key)) + powers(senses(state.library, key(f)))}
                   </option>
                 ))}
               </select>
@@ -728,141 +900,24 @@ function Chat() {
                 )}
               </div>
             ) : (
-              jobs.map((j) => (
-                <div className={'exchange ' + (active(j) ? 'arriving' : '')} key={j.id}>
-                  {j.images?.length > 0 && (
-                    <div className={'shown ' + (j.film ? 'reel' : '')}>
-                      {j.images.map((name) => (
-                        <img key={name} src={media(j, name)} alt="" />
-                      ))}
-                    </div>
-                  )}
-                  {j.sounds?.map((name) => (
-                    <div className="heard" key={name}>
-                      <Player src={media(j, name)} />
-                    </div>
-                  ))}
-                  {revising === j.id ? (
-                    <Revise text={j.prompt} save={(text) => resend(j, text)} close={() => revise(null)} />
-                  ) : (
-                    <div className="said">
-                      {j.mode === 'chat' && !active(j) && !waiting && (
-                        <IconBtn label="Edit message" onClick={() => revise(j.id)}>
-                          <Pencil />
-                        </IconBtn>
-                      )}
-                      <div className="bubble selectable">{j.asked || j.prompt}</div>
-                    </div>
-                  )}
-                  {j.remembered && (
-                    <button className="kept" onClick={() => go('settings')}>
-                      <Check /> Remembered for next time
-                    </button>
-                  )}
-                  {j.mode !== 'chat' ? (
-                    <div className="made">
-                      <Result job={j} />
-                    </div>
-                  ) : (
-                    <>
-                      <span className="sub">{modelName(j.model)}</span>
-                      {j.thinking && (
-                        <details className="thinking selectable">
-                          <summary>
-                            {active(j) && !j.text ? 'Follow its thinking' : 'How it got there'}{' '}
-                            <ChevronDown />
-                          </summary>
-                          <p>{j.thinking}</p>
-                        </details>
-                      )}
-                      <div className="prose selectable">
-                        <Reply text={j.text || ''} live={active(j)} />
-                      </div>
-                      {j.sources?.length > 0 && !active(j) && (
-                        <details className="sources">
-                          <summary>
-                            {j.sources.length === 1 ? '1 passage used' : j.sources.length + ' passages used'}{' '}
-                            <ChevronDown />
-                          </summary>
-                          <ol>
-                            {j.sources.map((s, n) => (
-                              <li key={n} className="selectable">
-                                <b>
-                                  {s.name}
-                                  {s.page > 0 && ', page ' + s.page}
-                                </b>
-                                <p>{s.text}</p>
-                              </li>
-                            ))}
-                          </ol>
-                        </details>
-                      )}
-                      {j.insights?.length > 0 && <Tokens rows={j.insights} />}
-                      {!finished(j) ? (
-                        <>
-                          {active(j) ? (
-                            !j.text && <Wave text={progressNote(j, state.jobs).replace('…', '')} />
-                          ) : (
-                            <Status job={j} />
-                          )}
-                          {!active(j) && j === latest && (
-                            <button className="btn" onClick={() => again(j)}>
-                              <RotateCcw />
-                              Try again
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <div className="row">
-                          {j === latest && (
-                            <IconBtn label="Regenerate answer" onClick={() => again(j)}>
-                              <RotateCcw />
-                            </IconBtn>
-                          )}
-                          <CopyBtn text={j.text} />
-                          <Speak text={j.text} />
-                          <IconBtn
-                            label="Send to Voice"
-                            onClick={() =>
-                              go('voice', {
-                                initial: j.text,
-                                preset: state.zonos.ready && j.text.length <= 1000 ? 'zonos' : 'system',
-                              })
-                            }
-                          >
-                            <AudioLines />
-                          </IconBtn>
-                          {j.files?.length > 0 && (
-                            <IconBtn
-                              label="Export Markdown"
-                              onClick={() => request('save', { id: j.id, name: j.files[0] })}
-                            >
-                              <Download />
-                            </IconBtn>
-                          )}
-                          <IconBtn
-                            label="Delete exchange"
-                            onClick={() =>
-                              confirm(
-                                'Delete exchange?',
-                                'The prompt and its answer will be removed from this conversation.',
-                                () => request('removeJob', { id: j.id }),
-                              )
-                            }
-                          >
-                            <Trash2 />
-                          </IconBtn>
-                          {j.status === 'cancelled' ? (
-                            <span className="sub push">Stopped early</span>
-                          ) : (
-                            j.speed > 0 && <span className="sub push">{j.speed.toFixed(0)} tokens/s</span>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              ))
+              <>
+                {jobs.length > shownTurns && (
+                  <button className="btn earlier" onClick={() => showTurns(shownTurns + 80)}>
+                    Show earlier messages
+                  </button>
+                )}
+                {jobs.slice(-shownTurns).map((j) => (
+                  <Exchange
+                    key={j.id}
+                    job={j}
+                    last={j === latest}
+                    waiting={waiting}
+                    revising={revising === j.id}
+                    note={active(j) && !j.text ? progressNote(j, state.jobs).replace('…', '') : ''}
+                    acts={acts}
+                  />
+                ))}
+              </>
             )}
           </div>
         </div>
@@ -1368,6 +1423,12 @@ function Create({ preset, prompt, type, setPreset }) {
       : carried && !family
         ? { ...held, width: shapes[carried][0], height: shapes[carried][1] }
         : held
+  const draft = family?.video?.draft || initial.wan,
+    fine = family?.video?.full || { width: 480, frames: 33 }
+  const level = [
+    ['Quick draft', draft],
+    ['Higher quality', fine],
+  ].find(([, v]) => v.frames === config.frames && v.width === config.width)?.[0]
   const shape = Object.keys(shapes).find((name) => same(config)(shapes[name]))
   const adjust = (next) => setConfig(family ? { ...next, by: family.id } : next)
   async function connect(manual = false) {
@@ -1702,7 +1763,7 @@ function Create({ preset, prompt, type, setPreset }) {
                   {!model && <option value="">Choose a file…</option>}
                   {models.map((m) => (
                     <option key={m} value={m}>
-                      {modelName(m)}
+                      {labelled(m, models)}
                     </option>
                   ))}
                 </select>
@@ -1786,11 +1847,7 @@ function Create({ preset, prompt, type, setPreset }) {
           <div className="field">
             Quality
             <Segments
-              value={
-                config.frames === (family?.video.draft || initial.wan).frames
-                  ? 'Quick draft'
-                  : 'Higher quality'
-              }
+              value={level}
               options={['Quick draft', 'Higher quality']}
               change={(name) =>
                 adjust(

@@ -110,8 +110,12 @@ test('regenerating keeps the documents, and stale uploads are cleared', async (t
   const second = await service.handlers.generate({ ...ask, replace: first })
   await settle()
   assert.deepEqual(
-    service.queue.jobs.map((j) => j.id),
-    [second],
+    service.queue.jobs.map((j) => [j.id, j.status]),
+    [
+      [second, 'failed'],
+      [first, 'failed'],
+    ],
+    'a failed second try never removes the first answer',
   )
   assert.equal(service.queue.jobs[0].documents[0].id, doc.id)
   assert.deepEqual(await readdir(join(dir, 'documents')), [doc.id + '.json'])

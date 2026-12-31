@@ -1,15 +1,17 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 export function createMemory(root) {
   const file = join(root, 'memory.json')
   let facts = []
-  try {
-    const saved = JSON.parse(readFileSync(file, 'utf8'))
-    if (Array.isArray(saved))
+  if (existsSync(file))
+    try {
+      const saved = JSON.parse(readFileSync(file, 'utf8'))
       facts = saved.filter((f) => typeof f?.text === 'string' && typeof f.id === 'string')
-  } catch {}
+    } catch {
+      renameSync(file, join(root, 'memory-damaged-' + Date.now() + '.json'))
+    }
   const save = () => {
     writeFileSync(file + '.tmp', JSON.stringify(facts), { mode: 0o600 })
     renameSync(file + '.tmp', file)

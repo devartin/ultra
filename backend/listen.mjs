@@ -107,7 +107,7 @@ export function stopListening() {
 function wake(root) {
   if (worker) return worker
   const { base, python, model } = paths(root)
-  const child = spawn(python, ['-IB', program, model], {
+  const child = spawn(python, ['-IB', '-X', 'utf8', program, model], {
     cwd: base,
     env: { ...inherited, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1', PYTHONIOENCODING: 'utf-8' },
     windowsHide: true,
@@ -187,8 +187,11 @@ export async function transcribe({ root, path, language, quick, signal, onProgre
     throw error
   } finally {
     signal?.removeEventListener('abort', stopListening)
-    current.timer = setTimeout(stopListening, rest)
-    current.timer.unref()
+    clearTimeout(current.timer)
+    if (worker === current && !waiting.size) {
+      current.timer = setTimeout(stopListening, rest)
+      current.timer.unref()
+    }
   }
 }
 const friendly = (error) =>

@@ -1,6 +1,6 @@
 # Building Ultra
 
-You need Node.js 22.12 or later and npm. macOS builds need macOS 26 on Apple Silicon and Apple's Command Line Tools. The speech engine also needs CMake, Git and a C++ compiler.
+You need Node.js 22.12 or later and npm. macOS builds need macOS 26 on Apple Silicon and Apple's Command Line Tools. The dark version of the icon also needs Xcode; without it, the app keeps the light icon. The speech engine also needs CMake, Git and a C++ compiler.
 
 ## Run from source
 
