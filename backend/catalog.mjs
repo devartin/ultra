@@ -1,3 +1,5 @@
+import { families, partsOf } from './recipes.mjs'
+
 const pack = (id, mode, name, description, files, workflow = false) => ({
   workflow,
   id,
@@ -10,6 +12,13 @@ const pack = (id, mode, name, description, files, workflow = false) => ({
 const wan = 'Comfy-Org/Wan_2.1_ComfyUI_repackaged'
 const h3 = 'Comfy-Org/MiniMax-H3-Image'
 const pan = 'Comfy-Org/PAN2'
+const recipe = (id, description, main) => {
+  const family = families.find((f) => f.id === id)
+  return pack(id, family.mode, family.name, description, [
+    main,
+    ...partsOf(family).map(({ repo, path, size }) => [repo, path, size]),
+  ])
+}
 export const packs = [
   pack('qwen', 'chat', 'Qwen2.5 1.5B', 'Chat, writing and code', [
     ['Qwen/Qwen2.5-1.5B-Instruct-GGUF', 'qwen2.5-1.5b-instruct-q4_k_m.gguf', 1117320736],
@@ -30,6 +39,33 @@ export const packs = [
   ]),
   pack('enlarge', 'image', 'Real-ESRGAN', 'Makes any picture four times bigger', [
     ['Comfy-Org/Real-ESRGAN', 'RealESRGAN_x4plus.safetensors', 66857836],
+  ]),
+  pack('gemma', 'chat', 'Gemma 4 E4B', 'Sees pictures and hears sound', [
+    ['unsloth/gemma-4-E4B-it-GGUF', 'gemma-4-E4B-it-Q4_K_M.gguf', 4977171584],
+    ['unsloth/gemma-4-E4B-it-GGUF', 'mmproj-F16.gguf', 990372672],
+  ]),
+  recipe('zimage', 'Sharp, realistic pictures in eight steps', [
+    'leejet/Z-Image-Turbo-GGUF',
+    'z_image_turbo-Q4_K.gguf',
+    3864250304,
+  ]),
+  recipe('flux2', 'Fast pictures, and edits from plain instructions', [
+    'leejet/FLUX.2-klein-4B-GGUF',
+    'flux-2-klein-4b-Q4_0.gguf',
+    2460378560,
+  ]),
+  recipe('wan22', 'Sharper video that can also bring a photo to life', [
+    'QuantStack/Wan2.2-TI2V-5B-GGUF',
+    'Wan2.2-TI2V-5B-Q4_K_M.gguf',
+    3433116000,
+  ]),
+  pack('kokoro', 'voice', 'Kokoro', 'Many natural voices in a tiny download', [
+    ['ggml-org/Kokoro-82M-GGUF', 'Kokoro-82M-F32.gguf', 61774240],
+    ['ggml-org/Kokoro-82M-GGUF', 'mmproj-Kokoro-82M-F16.gguf', 208456512],
+  ]),
+  pack('song', 'voice', 'YuE2 songs', 'Sings your lyrics with a full band, for personal use', [
+    ['ggml-org/YuE2-3B-GGUF', 'YuE2-3B-Q8_0.gguf', 2308515712],
+    ['ggml-org/YuE2-3B-GGUF', 'mmproj-YuE2-3B-BF16.gguf', 3104474688],
   ]),
   pack('smol', 'chat', 'SmolLM2 135M', 'Lightweight test model', [
     ['bartowski/SmolLM2-135M-Instruct-GGUF', 'SmolLM2-135M-Instruct-Q4_K_M.gguf', 105454432],
@@ -66,7 +102,9 @@ export const installed = (library, pack) => pack.files.every((f) => fileFor(libr
 export const isChat = (f) =>
   f.chat !== false &&
   /\.gguf$/i.test(f.path) &&
-  !/ZONOS|umt5|mmproj|imatrix|vision-encoder|triposr|wan2[.\-]/i.test(key(f)) &&
+  !/ZONOS|umt5|t5-v1|mmproj|kokoro|yue2|minimax-?music|[-_]tts|[-_]asr|voxcpm|chatterbox|z[-_]?image|flux|qwen[-_]?image|krea|ernie-image|ideogram|imatrix|vision-encoder|triposr|wan2[.\-]/i.test(
+    key(f),
+  ) &&
   !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(f.path)
 export const isImage = (f) =>
   /\.safetensors$/i.test(f.path) &&
@@ -79,4 +117,22 @@ export const eyes = (library, model) => {
   return (
     file && library.find((f) => f.repo === file.repo && /mmproj/i.test(f.path) && /\.gguf$/i.test(f.path))
   )
+}
+export const senses = (library, model) => {
+  const projector = eyes(library, model)
+  return projector
+    ? projector.senses || { see: true, hear: false, speak: false }
+    : { see: false, hear: false, speak: false }
+}
+export const speakers = (library) =>
+  library.filter(
+    (f) => /\.gguf$/i.test(f.path) && !/mmproj|assistant|mtp/i.test(f.path) && senses(library, key(f)).speak,
+  )
+export const isSong = (path) => /yue-?2|music-?3|minimax-?music/i.test(path)
+
+export const reader = (library) => {
+  const file = speakers(library)
+    .filter((f) => !isSong(key(f)) && !/base|clone/i.test(f.path))
+    .sort((a, b) => a.size - b.size)[0]
+  return file ? key(file) : ''
 }

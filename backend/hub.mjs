@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
 import { lstat, mkdir, open, readdir, rename, statfs, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { ggufArch, ggufContext, supports } from './arch.mjs'
+import { ggufFacts, sensesOf, supports } from './arch.mjs'
 import { isImage } from './catalog.mjs'
+import { familyOf } from './recipes.mjs'
 import { taskFor, sorts, parameters } from './tasks.mjs'
 
 const origin = 'https://huggingface.co'
@@ -84,13 +85,17 @@ async function search({ query = '', task: id, sort = 'downloads', token, signal 
   const text = [query.trim(), task.words].filter(Boolean).join(' ')
 
   const pages = await Promise.all(
-    (task.pipelines.length ? task.pipelines : ['']).map((pipeline) => {
+    (
+      task.searches ||
+      (task.pipelines.length ? task.pipelines : ['']).map((pipeline) => [pipeline, task.tags])
+    ).map(([pipeline, tags]) => {
       const params = new URLSearchParams({ limit: task.studio ? '100' : '50', sort: order, direction: '-1' })
       if (text) params.set('search', text)
       if (pipeline) params.set('pipeline_tag', pipeline)
-      for (const tag of task.tags || []) params.append('filter', tag)
+      for (const tag of tags || []) params.append('filter', tag)
       for (const field of fields) params.append('expand[]', field)
-      if (task.id === 'image') params.append('expand[]', 'siblings')
+      if (['image', 'text-to-video', 'text-to-speech'].includes(task.id))
+        params.append('expand[]', 'siblings')
       return metadata('/api/models?' + params, token, signal)
     }),
   )
@@ -101,7 +106,13 @@ async function search({ query = '', task: id, sort = 'downloads', token, signal 
   const seen = new Set()
   return rows
     .filter((m) => validRepo(m.id) && !seen.has(m.id) && seen.add(m.id))
-    .filter((m) => task.id !== 'image' || m.siblings?.some((f) => isImage({ repo: m.id, path: f.rfilename })))
+    .filter((m) => {
+      const files = (m.siblings || []).map((f) => ({ repo: m.id, path: f.rfilename }))
+      if (task.id === 'image') return files.some((f) => isImage(f) || familyOf(f)?.mode === 'image')
+      if (task.id === 'text-to-video') return files.some((f) => familyOf(f)?.mode === 'video')
+      if (task.id === 'text-to-speech') return files.some((f) => /mmproj.*\.gguf$/i.test(f.path))
+      return true
+    })
     .map((m) => ({
       id: m.id,
       downloads: m.downloads ?? 0,
@@ -349,11 +360,17 @@ export function createHub(dataRoot) {
           if (/\.gguf$/i.test(path)) {
             const id = absolutePath + info.size + info.mtimeMs
             if (!headers.has(id)) {
-              const arch = await ggufArch(absolutePath).catch(() => '')
-              headers.set(id, { arch, context: await ggufContext(absolutePath, arch).catch(() => 0) })
+              const facts = await ggufFacts(absolutePath).catch(() => ({}))
+              const arch = facts['general.architecture'] || ''
+              headers.set(id, {
+                arch,
+                context: facts[arch + '.context_length'] || 0,
+                senses: sensesOf(facts),
+              })
             }
-            const { arch, context } = headers.get(id)
+            const { arch, context, senses } = headers.get(id)
             if (context) row.context = context
+            if (senses) row.senses = senses
             const known = supports(arch)
             if (known !== null) row.chat = known
           }

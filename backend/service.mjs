@@ -19,14 +19,18 @@ import {
   enlarge,
   prepare,
   roomFor,
+  say,
+  stopSpeaking,
+  voicesOf,
 } from './native.mjs'
 import { filesKey } from './tasks.mjs'
+import { familyOf, partsOf } from './recipes.mjs'
 import { worthKeeping } from './intent.mjs'
 import { createMemory } from './memory.mjs'
 import { inspectListen, paragraphs, setupListen, stopListening, subtitles, transcribe } from './listen.mjs'
 import { speak, systemVoices } from './voices.mjs'
 import { createDocuments, excerpt } from './documents.mjs'
-import { packs, key, isChat } from './catalog.mjs'
+import { packs, key, isChat, isSong, speakers } from './catalog.mjs'
 import { inspectZonos, runZonos, setupZonos } from './zonos.mjs'
 import { runComfy, inspectComfy } from './comfy.mjs'
 import { runTrellis, inspectTrellis } from './trellis.mjs'
@@ -42,9 +46,9 @@ function validate(d) {
   const presets = {
     chat: ['chat'],
     image: ['sd', 'image', 'minimax', 'cutout', 'enlarge', 'custom'],
-    video: ['wan', 'video', 'pan2', 'custom', '4d'],
+    video: ['wan', 'wan22', 'video', 'pan2', 'custom', '4d'],
     '3d': ['mesh', '3d', 'trellis', 'custom'],
-    voice: ['system', 'zonos'],
+    voice: ['system', 'zonos', 'speech', 'song'],
     listen: ['whisper'],
   }
   if (!Object.hasOwn(presets, d.mode) || !presets[d.mode].includes(d.preset))
@@ -95,8 +99,8 @@ function validate(d) {
     if (d[param] != null)
       out[param] = number(d[param], param === 'guidance' ? 0 : 1, max, param, param !== 'guidance')
   }
-  if (['sd', 'wan'].includes(d.preset)) {
-    const video = d.preset === 'wan'
+  if (['sd', 'wan', 'wan22'].includes(d.preset)) {
+    const video = d.preset !== 'sd'
     out.width ??= video ? 480 : 512
     out.height ??= video ? 272 : 512
     out.steps ??= video ? 18 : 24
@@ -110,6 +114,13 @@ function validate(d) {
     if ([out.width, out.height].some((n) => n < 128 || n > 2048 || n % 16 !== 0))
       throw new Error('Choose dimensions between 128 and 2048 in steps of 16.')
   }
+  if (d.preset === 'song') {
+    out.style = String(d.style || '')
+      .trim()
+      .slice(0, 600)
+    if (d.limit) out.limit = number(d.limit, 100, 13000, 'Length')
+  }
+  if (d.preset === 'speech') out.speed = number(d.speed ?? 1, 0.5, 2, 'Speed', false)
   if (d.mode === 'listen') out.language = /^[a-z]{2,3}$/.test(d.language || '') ? d.language : ''
   if (d.preset === 'minimax') {
     out.ostris = d.ostris === true
@@ -123,6 +134,7 @@ function validate(d) {
     out.inspectTokens = d.inspectTokens === true
     out.think = d.think === true
     if (d.compare === true) out.compare = true
+    if (d.film === true) out.film = true
     if (d.assistant) out.assistant = String(d.assistant).slice(0, 60)
     if (d.documents?.length)
       out.documents = d.documents
@@ -274,6 +286,7 @@ export function createService(root, notify) {
     }
   }
   async function setup({ id, repo, path, paths, extension }) {
+    const family = id === 'files' && paths?.length === 1 ? familyOf({ repo, path: paths[0] }) : undefined
     if (id === 'file') [id, paths] = ['files', [path]]
     if (
       id === 'files' &&
@@ -325,6 +338,7 @@ export function createService(root, notify) {
               if (!entry) throw new Error(basename(path) + ' is no longer in this repository.')
               return { repo, path, size: entry.size, entry }
             })
+            if (family) wanted.push(...partsOf(family).map(({ repo, path, size }) => ({ repo, path, size })))
           }
           await downloadFiles(ctx, wanted)
         }
@@ -391,6 +405,10 @@ export function createService(root, notify) {
     required: ['prompt'],
     additionalProperties: false,
   }
+  const lyrics = {
+    ...sentence,
+    properties: { prompt: { type: 'string', minLength: 60, maxLength: 1600 } },
+  }
   async function describe(file, jobs, asked, ctx) {
     const { prompt } = await complete({
       file,
@@ -456,8 +474,23 @@ export function createService(root, notify) {
           })),
         )
       : mode === 'chat'
-        ? (d.images || []).slice(0, 4).map((p) => attachment(p))
+        ? (d.images || []).slice(0, 8).map((p) => attachment(p))
         : []
+    const noises = prior?.sounds
+      ? await Promise.all(
+          prior.sounds.map(async (name) => ({
+            name,
+            data: await readFile(join(root, 'outputs', prior.id, name)),
+          })),
+        )
+      : mode === 'chat'
+        ? (d.sounds || []).slice(0, 2).map((s) => {
+            if (!s?.data?.byteLength || s.data.byteLength > 24 * 1024 ** 2)
+              throw new Error('That sound is too long to attach.')
+            return { data: Buffer.from(s.data) }
+          })
+        : []
+    if (noises.length) opts.sounds = noises.map((_, i) => 'sound-' + (i + 1) + '.wav')
     if (pictures.length) opts.images = pictures.map((p, i) => 'picture-' + (i + 1) + extname(p.name))
     const title = (opts.asked || prompt).slice(0, 100) || basename(d.input?.name || input?.name || 'Untitled')
     const id = queue.add({ ...opts, title, thread, hasInput: !!input }, async (ctx) => {
@@ -480,9 +513,24 @@ export function createService(root, notify) {
           rewritten = await describe(file, said, opts.asked, ctx).catch(() => '')
           if (rewritten) args.prompt = rewritten
         }
+        const painter = args.library.find((f) => key(f) === opts.model)
+        const last = queue.jobs.find(
+          (j) => j.thread === thread && j.mode === 'image' && j.status === 'done' && j.files?.[0],
+        )
+        if (last && painter && familyOf(painter)?.edits) {
+          args.input = {
+            name: 'input.png',
+            data: await readFile(join(root, 'outputs', last.id, last.files[0])),
+          }
+          args.prompt = opts.asked
+          rewritten = ''
+        }
       }
 
-      if (!['chat', 'listen'].includes(mode) && preset !== 'system') await releaseChat()
+      if (!['chat', 'listen'].includes(mode) && !['system', 'speech'].includes(preset)) {
+        await releaseChat()
+        if (preset !== 'song') await stopSpeaking()
+      }
       if (mode === 'chat') {
         const insights = []
         const stats = {}
@@ -501,14 +549,27 @@ export function createService(root, notify) {
           .filter(Boolean)
           .join('\n\n')
 
-        const seen = earlier.findLast((j) => j.images?.length)
+        const sounds = []
+        for (const [i, name] of (opts.sounds || []).entries()) {
+          await writeFile(join(ctx.outputDir, name), noises[i].data)
+          sounds.push(noises[i].data.toString('base64'))
+        }
+        if (opts.film || prior?.film)
+          args.prompt = 'The pictures are frames from one video, in order.\n\n' + prompt
+        const seen = earlier.findLast((j) => j.images?.length || j.sounds?.length)
         const messages = []
         for (const j of earlier) {
           const turn = { role: 'user', content: j.asked || j.prompt }
-          if (j === seen && !images.length)
-            turn.images = await Promise.all(
-              j.images.map(async (n) => url(n, await readFile(join(root, 'outputs', j.id, n)))),
+          if (j === seen && !images.length && !sounds.length) {
+            turn.sounds = await Promise.all(
+              (j.sounds || []).map(async (n) =>
+                (await readFile(join(root, 'outputs', j.id, n))).toString('base64'),
+              ),
             ).catch(() => undefined)
+            turn.images = await Promise.all(
+              (j.images || []).map(async (n) => url(n, await readFile(join(root, 'outputs', j.id, n)))),
+            ).catch(() => undefined)
+          }
           messages.push(turn, { role: 'assistant', content: j.text || 'Here is a picture of ' + j.prompt })
         }
         let passages = []
@@ -521,7 +582,7 @@ export function createService(root, notify) {
             documentRoom,
           )
         }
-        const text = await chat({ ...args, messages, insights, stats, passages, images })
+        const text = await chat({ ...args, messages, insights, stats, passages, images, sounds })
         await writeFile(join(ctx.outputDir, 'response.md'), text)
         const sources = passages.map((p) => ({ name: p.name, page: p.page, text: excerpt(p.text, prompt) }))
         return {
@@ -548,8 +609,24 @@ export function createService(root, notify) {
       }
       let files
       if (preset === 'enlarge') files = await enlarge(args)
-      else if (preset === 'sd' || preset === 'wan') files = await diffusion(args)
-      else if (preset === 'system') files = await speak(args)
+      else if (['sd', 'wan', 'wan22'].includes(preset)) files = await diffusion(args)
+      else if (preset === 'speech' || preset === 'song') {
+        const file = speakers(args.library).find((f) => key(f) === opts.model)
+        if (!file) throw new Error('Choose a downloaded voice model.')
+        const song = preset === 'song'
+        const sound = await say({
+          ...args,
+          file,
+          song,
+          text: song
+            ? '[Tags]\n' + (opts.style || 'warm acoustic pop, gentle vocals') + '\n[Lyrics]\n' + prompt
+            : prompt,
+          reference: input?.data,
+        })
+        const name = song ? 'song.wav' : 'speech.wav'
+        await writeFile(join(ctx.outputDir, name), sound)
+        files = [name]
+      } else if (preset === 'system') files = await speak(args)
       else if (preset === 'zonos') files = await runZonos(args)
       else if (preset === '4d')
         files = await (
@@ -576,6 +653,7 @@ export function createService(root, notify) {
         j.id === id &&
         (j.files?.includes(name) ||
           j.images?.includes(name) ||
+          j.sounds?.includes(name) ||
           (j.status === 'running' && sketches.includes(name))),
     )
     if (!job || basename(name) !== name || !/^[a-f0-9-]{36}$/.test(id)) throw new Error('Unknown output.')
@@ -605,6 +683,24 @@ export function createService(root, notify) {
     removeJobs: ({ ids }) => removeJobs(ids),
     addDocument: (file) => documents.add(file),
     addFact: ({ text }) => memory.add(text),
+    async voices({ model }) {
+      if (busy()) return []
+      const library = await hub.list()
+      const file = speakers(library).find((f) => key(f) === model)
+      return file && !isSong(model) ? voicesOf(file, library) : []
+    },
+    async utter({ text, model, voice }) {
+      const library = await hub.list()
+      const file = speakers(library).find((f) => key(f) === model)
+      if (!file) throw new Error('Choose a downloaded voice model.')
+      return say({
+        file,
+        library,
+        text: String(text).slice(0, 1200),
+        voice,
+        signal: AbortSignal.timeout(90_000),
+      })
+    },
     async dictate({ data }) {
       if (!data?.byteLength || data.byteLength > 60 * 1024 ** 2)
         throw new Error('That recording is too long. Use Listen instead.')
@@ -633,19 +729,21 @@ export function createService(root, notify) {
       if (!file) throw new Error('Download a chat model first. It writes the details for you.')
       const { prompt: better } = await complete({
         file,
-        schema: sentence,
-        maxTokens: 170,
+        schema: kind === 'song' ? lyrics : sentence,
+        maxTokens: kind === 'song' ? 420 : 170,
         temperature: 0.8,
         signal: AbortSignal.timeout(90_000),
         messages: [
           {
             role: 'system',
             content:
-              'Rewrite the idea as one vivid description for a ' +
-              (kind === 'video'
-                ? 'short video, including how the camera and subject move'
-                : 'photo or artwork') +
-              '. Keep the subject exactly. Add setting, light, colour and lens or medium. Use under 45 words.',
+              kind === 'song'
+                ? 'Write original song lyrics from the idea. Two verses and a chorus, four short lines each. Put [Verse] or [Chorus] on its own line before each part, with a blank line between parts.'
+                : 'Rewrite the idea as one vivid description for a ' +
+                  (kind === 'video'
+                    ? 'short video, including how the camera and subject move'
+                    : 'photo or artwork') +
+                  '. Keep the subject exactly. Add setting, light, colour and lens or medium. Use under 45 words.',
           },
           { role: 'user', content: text },
         ],

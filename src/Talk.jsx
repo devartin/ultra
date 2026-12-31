@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { IconBtn, active, call, clean } from './shared'
+import { IconBtn, active, call, clean, useApp } from './shared'
 import { bytesOf, loudness, useRecorder } from './sound'
+import { hush, plain, play, utter as speak } from './attach'
+import { reader } from '../backend/catalog.mjs'
 
 const words = { listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', paused: 'Paused' }
-const plain = (text) => text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*_#`>|]/g, '')
 
 export default function Talk({ ask, halt, job, close }) {
+  const voice = reader(useApp().state.library)
   const [phase, setPhase] = useState('listening'),
     [said, hear] = useState(''),
     [line, show] = useState({ text: '', at: 0 }),
@@ -22,6 +24,8 @@ export default function Talk({ ask, halt, job, close }) {
     since: 0,
     spoken: 0,
     open: 0,
+    turn: 0,
+    line: Promise.resolve(),
     id: '',
   })
   const enter = (next) => {
@@ -89,6 +93,19 @@ export default function Talk({ ask, halt, job, close }) {
       t.open--
       if (t.alive && !t.open && t.over) listen()
     }
+    if (voice) {
+      const turn = t.turn,
+        made = speak(sentence, voice)
+      t.line = t.line.then(async () => {
+        const url = await made
+        if (turn !== t.turn || !t.alive) return url && URL.revokeObjectURL(url)
+        enter('speaking')
+        show({ text: sentence, at: 0 })
+        if (url) await play(url, (part) => show({ text: sentence, at: Math.ceil(part * sentence.length) }))
+        if (turn === t.turn) done()
+      })
+      return
+    }
     if (!speechSynthesis.getVoices().length) {
       enter('speaking')
       show({ text: sentence, at: sentence.length })
@@ -124,7 +141,8 @@ export default function Talk({ ask, halt, job, close }) {
   function interrupt() {
     warn('')
     talk.current.over = false
-    speechSynthesis.cancel()
+    talk.current.turn++
+    hush()
     if (job && active(job)) halt()
     listen()
   }
@@ -140,7 +158,7 @@ export default function Talk({ ask, halt, job, close }) {
     window.addEventListener('keydown', keys)
     return () => {
       talk.current.alive = false
-      speechSynthesis.cancel()
+      hush()
       window.removeEventListener('keydown', keys)
     }
   }, [])

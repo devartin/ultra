@@ -427,6 +427,14 @@ else
     )
 
     const place = join(root, 'window.json')
+    const portrait = () =>
+      join(
+        import.meta.dirname,
+        '../dist',
+        nativeTheme.shouldUseDarkColors ? 'icon-dark.png' : 'icon-light.png',
+      )
+    if (process.platform !== 'darwin')
+      nativeTheme.on('updated', () => win && !win.isDestroyed() && win.setIcon(portrait()))
     function bounds() {
       try {
         const last = JSON.parse(readFileSync(place, 'utf8'))
@@ -456,6 +464,7 @@ else
             }
           : {}),
         backgroundColor: nativeTheme.shouldUseDarkColors ? '#2b2c2d' : '#dcddde',
+        ...(process.platform === 'darwin' ? {} : { icon: portrait() }),
         show: false,
         webPreferences: {
           preload: join(import.meta.dirname, 'preload.cjs'),

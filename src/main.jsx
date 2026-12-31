@@ -34,19 +34,32 @@ import { Hub, Settings, Tools } from './Manage'
 import { Library, Queue, Result } from './Results'
 import { tasks } from '../backend/tasks.mjs'
 import { isChat, isImage } from '../backend/catalog.mjs'
+import { makers } from '../backend/recipes.mjs'
 import './style.css'
 
 document.documentElement.dataset.os = platform
 document.documentElement.style.colorScheme = localStorage.getItem('theme') || ''
 
 const engineFor = (mode, state) =>
-  mode === 'chat' && state.system.memory >= 15e9 ? 'qwen3-4b' : engines[mode]
+  state.system.memory >= 15e9 && larger[mode] ? larger[mode] : engines[mode]
+const larger = { chat: 'qwen3-4b', image: 'flux2' }
 const engines = { chat: 'qwen', image: 'sd', video: 'wan', '3d': 'mesh', voice: 'zonos', listen: 'listen' }
 const hints = {
   chat: 'Ask a question, or paste something to work on',
   image: 'Describe a scene, its light and its mood',
   video: 'Describe one shot and how it moves',
   voice: 'Write what you want to hear',
+}
+function weigh(packs, library) {
+  const files = new Map()
+  let other = 0
+  for (const p of packs) {
+    if (!p.files) other += p.bytes
+    for (const f of p.files || [])
+      if (!library.some((l) => l.repo === f.repo && l.path === f.path))
+        files.set(f.repo + '/' + f.path, f.size)
+  }
+  return [...files.values()].reduce((a, b) => a + b, other)
 }
 function Welcome() {
   const { state, request, go } = useApp()
@@ -57,7 +70,10 @@ function Welcome() {
   })
   const [chosen, choose] = useState(['chat', 'image'])
   const wanted = packs.filter((p) => chosen.includes(p.id) && !p.pack.ready && !p.job)
-  const total = wanted.reduce((n, p) => n + p.pack.bytes, 0)
+  const total = weigh(
+    wanted.map((p) => p.pack),
+    state.library,
+  )
   const going = packs.filter((p) => p.job)
   return (
     <section className="welcome">
@@ -128,7 +144,8 @@ function Home() {
     mode === 'voice' ||
     pack.ready ||
     (mode === 'chat' && state.library.some(isChat)) ||
-    (mode === 'image' && state.library.some(isImage))
+    (mode === 'image' && state.library.some(isImage)) ||
+    makers(state.library, mode).length > 0
   const recent = useMemo(() => creations(state.jobs).slice(0, 10), [state.jobs])
   const [starting] = useState(() => !state.library.length)
   const fresh = starting && !recent.length

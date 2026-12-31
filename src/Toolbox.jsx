@@ -2,7 +2,7 @@ import { machine } from './system'
 import React, { useEffect, useState } from 'react'
 import { ArrowLeft, Check, Copy, Eye, EyeOff } from 'lucide-react'
 import { IconBtn, active, key, modelName, useApp, useKept } from './shared'
-import { Glider, Percent, Wave } from './motion'
+import { Glider, Wave } from './motion'
 import { Reply } from './Studio'
 import { isChat } from '../backend/catalog.mjs'
 

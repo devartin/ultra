@@ -6,7 +6,9 @@ import { stat, writeFile, unlink } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join, extname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { key, fileFor, packs, isChat, isImage, eyes } from './catalog.mjs'
+import { key, fileFor, packs, isChat, isImage, eyes, senses } from './catalog.mjs'
+import { familyOf, lacking, partsOf } from './recipes.mjs'
+import { joinSound, split } from './sound.mjs'
 import { exe, mac, machine } from './platform.mjs'
 
 export const vendor = fileURLToPath(new URL('../vendor/', import.meta.url))
@@ -131,12 +133,13 @@ export async function releaseChat() {
   current.runtime.stop()
   await current.runtime.done.catch(() => {})
 }
-async function llama(file, { projector, port, token, cors }, signal) {
+async function llama(file, { projector, port, token, cors, whole }, signal) {
   const origin = 'http://127.0.0.1:' + port
   const runtime = launch(
     join(vendor, 'llama', exe('llama-server')),
     [
-      ...['--model', file.absolutePath, '--ctx-size', String(contextFor(file)), '--parallel', '1'],
+      ...['--model', file.absolutePath, '--parallel', '1'],
+      ...(whole ? [] : ['--ctx-size', String(contextFor(file))]),
       ...['--host', '127.0.0.1', '--port', String(port), '--offline', '--no-webui'],
       ...['--alias', cors ? file.path.split('/').at(-1) : 'ultra', '--no-warmup'],
       ...(projector ? ['--mmproj', projector.absolutePath] : []),
@@ -239,7 +242,9 @@ export async function complete({
   }
 }
 
-export function compose({ messages, prompt, system, passages = [], images = [], room }) {
+export function compose({ messages, prompt, system, passages = [], images = [], sounds = [], room }) {
+  const loud = (m) =>
+    (m.images?.length || 0) * 2500 + (m.sounds || []).reduce((n, s) => n + s.length / 420, 0)
   const asked = passages.length
     ? 'Answer using these passages from my documents. If they do not contain the answer, say so.\n\n' +
       passages
@@ -252,18 +257,20 @@ export function compose({ messages, prompt, system, passages = [], images = [], 
     role: m.role === 'user' ? 'user' : 'assistant',
     content: m.content || '',
     images: m.images,
+    sounds: m.sounds,
   }))
-  list.push({ role: 'user', content: asked, images })
-  const size = () => list.reduce((n, m) => n + m.content.length + (m.images?.length || 0) * 2500, 0)
+  list.push({ role: 'user', content: asked, images, sounds })
+  const size = () => list.reduce((n, m) => n + m.content.length + loud(m), 0)
   while (list.length > 1 && size() > room) list.splice(0, 2)
   if (system) list.unshift({ role: 'system', content: system })
-  return list.map(({ images, ...m }) =>
-    images?.length
+  return list.map(({ images, sounds, ...m }) =>
+    images?.length || sounds?.length
       ? {
           ...m,
           content: [
             { type: 'text', text: m.content },
-            ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
+            ...(images || []).map((url) => ({ type: 'image_url', image_url: { url } })),
+            ...(sounds || []).map((data) => ({ type: 'input_audio', input_audio: { data, format: 'wav' } })),
           ],
         }
       : m,
@@ -313,6 +320,7 @@ export async function chat({
   think = false,
   passages = [],
   images = [],
+  sounds = [],
 
   system,
   prompt,
@@ -325,21 +333,28 @@ export async function chat({
   if (!file) throw new Error('Choose a downloaded GGUF chat model.')
 
   const limit = think ? Math.min(contextFor(file) / 2, maxTokens + 2048) : maxTokens
-  const pictures = images.length > 0 || messages.some((m) => m.images?.length)
-  const projector = pictures ? eyes(library, model) : undefined
-  if (images.length && !projector)
-    throw new Error('This model cannot see images. Choose one marked “Sees images” in Models.')
+  const can = senses(library, model)
+  const media = images.length || sounds.length || messages.some((m) => m.images?.length || m.sounds?.length)
+  const projector = media ? eyes(library, model) : undefined
+  if (images.length && !can.see)
+    throw new Error('This model cannot see. Choose an omni or vision model in Models.')
+  if (sounds.length && !can.hear) throw new Error('This model cannot hear. Choose an omni model in Models.')
   const server = await chatServer(file, projector, signal, onProgress)
   const { origin, token } = server
   try {
     onProgress({ message: 'Thinking…' })
 
     const history = compose({
-      messages: projector ? messages : messages.map((m) => ({ ...m, images: undefined })),
+      messages: messages.map((m) => ({
+        ...m,
+        images: projector && can.see ? m.images : undefined,
+        sounds: projector && can.hear ? m.sounds : undefined,
+      })),
       prompt,
       system,
       passages,
       images,
+      sounds,
       room: roomFor(file, limit, system),
     })
     const res = await fetch(origin + '/v1/chat/completions', {
@@ -430,7 +445,17 @@ export async function diffusion({
     '--mmap',
     '--disable-image-metadata',
   ]
-  if (video) {
+  const chosenFile = library.find((f) => key(f) === model)
+  const family = chosenFile && familyOf(chosenFile)
+  if (family) {
+    const missing = lacking(library, family)
+    if (missing.length)
+      throw new Error('Download ' + family.name + ' again in Models. A companion file is missing.')
+    args.push('--diffusion-model', chosenFile.absolutePath, '--diffusion-fa', ...(family.args || []))
+    for (const part of partsOf(family)) args.push(part.flag, fileFor(library, part).absolutePath)
+    if (!mac) args.push('--offload-to-cpu')
+    if (video) args.push('--video-frames', String(frames), '--fps', String(fps))
+  } else if (video) {
     const files = packs.find((p) => p.id === 'wan').files.map((f) => fileFor(library, f))
     if (files.some((f) => !f)) throw new Error('Install the full Wan 2.1 video pack first.')
     args.push(
@@ -463,7 +488,15 @@ export async function diffusion({
   const sketch = join(outputDir, video ? 'preview.webp' : 'preview.png')
   args.push('--preview', 'proj', '--preview-path', sketch, '--preview-interval', '1')
 
-  if (input && !video) {
+  if (input && family?.edits && !mask) {
+    ref = join(outputDir, 'source' + extname(input.name))
+    await writeFile(ref, input.data)
+    args.push('-r', ref)
+  } else if (input && video) {
+    ref = join(outputDir, 'source' + extname(input.name))
+    await writeFile(ref, input.data)
+    args.push('-i', ref)
+  } else if (input) {
     ref = join(outputDir, 'source' + extname(input.name))
     await writeFile(ref, input.data)
     args.push('-i', ref, '--strength', mask ? '0.92' : '0.65')
@@ -543,5 +576,99 @@ export async function enlarge({ library, input, outputDir, signal, onProgress })
     return ['enlarged.png']
   } finally {
     await unlink(source).catch(() => {})
+  }
+}
+
+let speaker
+export async function stopSpeaking() {
+  const current = speaker
+  speaker = undefined
+  if (!current) return
+  clearTimeout(current.timer)
+  current.runtime.stop()
+  await current.runtime.done.catch(() => {})
+}
+async function speechServer(file, library, song, signal, onProgress) {
+  if (alive(speaker) && speaker.path === file.absolutePath) {
+    clearTimeout(speaker.timer)
+    return speaker
+  }
+  await stopSpeaking()
+  onProgress({ message: 'Loading the voice…' })
+  const server = await llama(
+    file,
+    {
+      projector: eyes(library, key(file)),
+      port: await privatePort(),
+      token: randomBytes(32).toString('hex'),
+      whole: song,
+    },
+    signal,
+  )
+  const props = await fetch(server.origin + '/props', {
+    headers: { Authorization: 'Bearer ' + server.token },
+  })
+    .then((r) => r.json())
+    .catch(() => ({}))
+  server.voices = (props.voices || [])
+    .map((v) => (typeof v === 'string' ? v : v.name || v.id))
+    .filter(Boolean)
+  return (speaker = server)
+}
+export async function voicesOf(file, library) {
+  const server = await speechServer(file, library, false, undefined, () => {})
+  restVoice(server)
+  return server.voices
+}
+function restVoice(server) {
+  clearTimeout(server.timer)
+  server.timer = setTimeout(() => speaker === server && stopSpeaking(), idle)
+  server.timer.unref()
+}
+export async function say({
+  file,
+  library,
+  text,
+  voice,
+  reference,
+  seed,
+  speed,
+  song,
+  limit,
+  signal,
+  onProgress = () => {},
+}) {
+  const server = await speechServer(file, library, song, signal, onProgress)
+  try {
+    const parts = song ? [text] : split(text, 260)
+    const sounds = []
+    for (const [i, part] of parts.entries()) {
+      onProgress({
+        message: song ? 'Composing and singing…' : 'Speaking…',
+        ...(parts.length > 1 ? { progress: i / parts.length } : {}),
+      })
+      const response = await fetch(server.origin + '/tts', {
+        method: 'POST',
+        signal,
+        redirect: 'error',
+        headers: { Authorization: 'Bearer ' + server.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: part,
+          seed: seed ?? -1,
+          ...(voice && !reference && !song ? { voice } : {}),
+          ...(song && limit ? { n_predict: limit } : {}),
+          ...(speed && speed !== 1 ? { speed } : {}),
+          ...(reference ? { speaker_ref_b64: reference.toString('base64') } : {}),
+        }),
+      })
+      if (!response.ok) {
+        const problem = await response.json().catch(() => ({}))
+        throw new Error(problem.error?.message || 'This voice model could not speak that text.')
+      }
+      sounds.push(Buffer.from(await response.arrayBuffer()))
+    }
+    return joinSound(sounds)
+  } finally {
+    restVoice(server)
   }
 }

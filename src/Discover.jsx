@@ -1,3 +1,5 @@
+import { familyOf, lacking } from '../backend/recipes.mjs'
+import { isSong } from '../backend/catalog.mjs'
 import { machine } from './system'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, Download, ExternalLink, Lock, Search } from 'lucide-react'
@@ -25,14 +27,29 @@ async function cached(method, args) {
   return cache.get(id)
 }
 
+const studios = ['chat', 'image', 'video', 'voice']
+const powers = {
+  'image-text-to-text': 'sees pictures',
+  'any-to-any': 'sees and hears',
+  'audio-text-to-text': 'hears sound',
+}
+
 function Get({ repo, item, primary }) {
   const { state, request, go } = useApp()
   const { paths, kind } = item
   const job = state.jobs.find((j) => j.setupKey === filesKey(repo, paths) && active(j))
   const ready = paths.every((p) => state.library.some((f) => f.repo === repo && f.path === p))
   if (ready)
-    return ['chat', 'image'].includes(kind) ? (
-      <button className="btn action" onClick={() => go(kind, { model: repo + '/' + item.path })}>
+    return studios.includes(kind) ? (
+      <button
+        className="btn action"
+        onClick={() =>
+          go(kind, {
+            model: repo + '/' + item.path,
+            preset: { video: 'wan22', voice: isSong(repo + '/' + item.path) ? 'song' : 'speech' }[kind],
+          })
+        }
+      >
         Open
       </button>
     ) : (
@@ -86,17 +103,30 @@ function Repository({ id, path, back }) {
     if (!info) return []
     const all = variants(id, info.files, info.task)
     return info.supported === false
-      ? all.map((v) => (v.kind === 'chat' ? { ...v, kind: 'weights' } : v))
+      ? all.map((v) => (['chat', 'voice'].includes(v.kind) ? { ...v, kind: 'weights' } : v))
       : all
   }, [info, id])
 
   const sight = list
     .filter((v) => /mmproj/i.test(v.path))
     .sort((a, b) => /f16/i.test(b.path) - /f16/i.test(a.path) || a.size - b.size)[0]
-  const pair = (v) =>
-    sight && v?.kind === 'chat'
-      ? { ...v, paths: [...v.paths, ...sight.paths], size: v.size + sight.size, sees: true }
-      : v
+  const pair = (v) => {
+    if (sight && ['chat', 'voice'].includes(v?.kind))
+      return {
+        ...v,
+        paths: [...v.paths, ...sight.paths],
+        size: v.size + sight.size,
+        power: v.kind === 'chat' ? powers[info.task] || 'sees pictures' : '',
+      }
+    const family = v?.family && familyOf({ repo: id, path: v.path })
+    if (!family) return v
+    const helpers = lacking(state.library, family)
+    return {
+      ...v,
+      size: v.size + helpers.reduce((n, f) => n + f.size, 0),
+      power: helpers.length ? 'includes ' + helpers.length + ' helper files' : '',
+    }
+  }
   const best = pair(recommend(list, state.system.memory))
   const match = (v) => v.name.toLowerCase().includes(filter.toLowerCase())
   const weights = list
@@ -105,18 +135,21 @@ function Repository({ id, path, back }) {
     .sort((a, b) => (a.kind === 'weights') - (b.kind === 'weights') || a.size - b.size)
   const support = list.filter((v) => v.kind === 'support')
   const total = list.reduce((n, v) => n + v.size, 0)
-  const runnable = list.some((v) => ['chat', 'image'].includes(v.kind))
+  const runnable = list.some((v) => studios.includes(v.kind))
   const row = (v) => (
     <div className="filerow" key={v.path}>
       <div className="flex1 ellipsis" title={v.paths.join('\n')}>
         {v.name}
         <div className="sub">
-          {[quality(v.quant), v.sees ? 'sees images' : v.paths.length > 1 && v.paths.length + ' parts']
+          {[
+            quality(v.quant),
+            v.power || (v.kind !== 'voice' && v.paths.length > 1 && v.paths.length + ' parts'),
+          ]
             .filter(Boolean)
             .join(', ')}
         </div>
       </div>
-      {['chat', 'image'].includes(v.kind) && <Memory size={v.size} />}
+      {studios.includes(v.kind) && <Memory size={v.size} />}
       <span className="amount">{bytes(v.size)}</span>
       <Get repo={id} item={v} />
     </div>
@@ -177,12 +210,7 @@ function Repository({ id, path, back }) {
               <div className="flex1">
                 <b>Best match for this {machine}</b>
                 <div className="sub ellipsis">
-                  {[
-                    best.quant || best.name,
-                    quality(best.quant),
-                    bytes(best.size),
-                    best.sees && 'sees images',
-                  ]
+                  {[best.quant || best.name, quality(best.quant), bytes(best.size), best.power]
                     .filter(Boolean)
                     .join(', ')}
                 </div>
@@ -192,8 +220,8 @@ function Repository({ id, path, back }) {
             </div>
           ) : (
             <div className="warning">
-              {info.supported === false && /text/.test(info.task)
-                ? 'Ultra’s chat engine does not support this architecture' +
+              {info.supported === false
+                ? 'Ultra’s engine does not support this architecture yet' +
                   (info.arch ? ' (' + info.arch + ')' : '') +
                   '.'
                 : runnable

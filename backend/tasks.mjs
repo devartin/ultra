@@ -1,4 +1,5 @@
 import { isChat, isImage } from './catalog.mjs'
+import { familyOf } from './recipes.mjs'
 
 export const tasks = [
   {
@@ -6,7 +7,14 @@ export const tasks = [
     label: 'Chat',
     studio: 'chat',
     tags: ['gguf'],
-    pipelines: ['text-generation', 'image-text-to-text'],
+    pipelines: ['text-generation', 'image-text-to-text', 'any-to-any'],
+  },
+  {
+    id: 'omni',
+    label: 'Omni',
+    studio: 'chat',
+    tags: ['gguf'],
+    pipelines: ['any-to-any', 'audio-text-to-text'],
   },
   {
     id: 'code',
@@ -16,10 +24,38 @@ export const tasks = [
     pipelines: ['text-generation'],
     words: 'coder',
   },
-  { id: 'image', label: 'Image', studio: 'image', tags: ['stable-diffusion'], pipelines: ['text-to-image'] },
-  { id: 'text-to-video', label: 'Video', pipelines: ['text-to-video'] },
+  {
+    id: 'image',
+    label: 'Image',
+    studio: 'image',
+    pipelines: ['text-to-image'],
+    searches: [
+      ['text-to-image', ['gguf']],
+      ['image-to-image', ['gguf']],
+      ['text-to-image', ['stable-diffusion']],
+    ],
+  },
+  {
+    id: 'text-to-video',
+    label: 'Video',
+    studio: 'video',
+    pipelines: ['text-to-video'],
+    searches: [
+      ['text-to-video', ['gguf']],
+      ['image-to-video', ['gguf']],
+    ],
+  },
   { id: 'image-to-3d', label: '3D', pipelines: ['image-to-3d'] },
-  { id: 'text-to-speech', label: 'Voice', pipelines: ['text-to-speech'] },
+  {
+    id: 'text-to-speech',
+    label: 'Voice',
+    studio: 'voice',
+    pipelines: ['text-to-speech'],
+    searches: [
+      ['text-to-speech', ['gguf']],
+      ['text-to-audio', ['gguf']],
+    ],
+  },
   { id: 'automatic-speech-recognition', label: 'Transcription', pipelines: ['automatic-speech-recognition'] },
   { id: 'image-text-to-text', label: 'Vision', pipelines: ['image-text-to-text'] },
   { id: 'image-to-image', label: 'Image editing', pipelines: ['image-to-image'] },
@@ -120,24 +156,41 @@ export function variants(repo, files, task) {
     g.paths.sort()
     g.path = g.paths[0]
     const file = { repo, path: g.path }
-    const other = task && !['text-generation', 'image-text-to-text', 'chat', 'code'].includes(task)
+    const other =
+      task &&
+      !['text-generation', 'image-text-to-text', 'any-to-any', 'audio-text-to-text', 'chat', 'code'].includes(
+        task,
+      )
+    const family = g.paths.length === 1 ? familyOf(file) : undefined
+    const speech =
+      /^text-to-(speech|audio)$/.test(task || '') && /\.gguf$/i.test(g.path) && !/mmproj/i.test(g.path)
     const kind =
       g.paths.length !== expected
         ? 'weights'
-        : isChat(file) && !other
-          ? 'chat'
-          : isImage(file) && g.paths.length === 1 && g.size > 1e9 && (!task || /image/.test(task))
-            ? 'image'
-            : /\.(gguf|safetensors|onnx|bin|pth?|ckpt|sft|npz|tflite|mlmodel)$/i.test(g.path)
-              ? 'weights'
-              : 'support'
-    return { ...g, kind, quant: quant(g.path), name: g.path.replace(shard, '') }
+        : family
+          ? family.mode
+          : speech
+            ? 'voice'
+            : isChat(file) && !other
+              ? 'chat'
+              : isImage(file) && g.paths.length === 1 && g.size > 1e9 && (!task || /image/.test(task))
+                ? 'image'
+                : /\.(gguf|safetensors|onnx|bin|pth?|ckpt|sft|npz|tflite|mlmodel)$/i.test(g.path)
+                  ? 'weights'
+                  : 'support'
+    return {
+      ...g,
+      kind,
+      quant: quant(g.path),
+      name: g.path.replace(shard, ''),
+      ...(family ? { family: family.id } : {}),
+    }
   })
 }
 
 export function recommend(list, memory) {
   const rank = (v) => preferred.indexOf(v.quant) + 1 || preferred.length + 1
-  const usable = list.filter((v) => v.kind === 'chat' || v.kind === 'image')
+  const usable = list.filter((v) => ['chat', 'image', 'video', 'voice'].includes(v.kind))
   for (const level of ['good', 'tight']) {
     const match = usable
       .filter((v) => fit(v.size, memory) === level)

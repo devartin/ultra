@@ -3212,3 +3212,28 @@ summary svg:last-child {
 .run {
   animation: pop 0.45s var(--settle);
 }
+
+.shown.reel {
+  gap: 2px;
+  max-width: 420px;
+}
+.shown.reel img {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 74px;
+  border-radius: 3px;
+}
+.shown.reel img:first-child {
+  border-radius: 12px 3px 3px 12px;
+}
+.shown.reel img:last-child {
+  border-radius: 3px 12px 12px 3px;
+}
+.heard {
+  width: min(360px, 100%);
+  margin-left: auto;
+}
+.clip.video,
+.clip.sound {
+  max-width: 220px;
+}

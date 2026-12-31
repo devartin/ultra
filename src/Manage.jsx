@@ -1,51 +1,44 @@
 import { mac, machine, folders } from './system'
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useState } from 'react'
 import {
-  ArrowLeft,
-  Boxes,
-  Search,
   Download,
   ExternalLink,
-  Check,
   Plus,
   HardDrive,
-  LoaderCircle,
   FolderOpen,
   Trash2,
-  ChevronRight,
   Cpu,
   Play,
   Square,
   Video,
-  Heart,
   PackageOpen,
 } from 'lucide-react'
-import {
-  Header,
-  IconBtn,
-  PackRow,
-  Status,
-  useApp,
-  call,
-  clean,
-  packList,
-  active,
-  bytes,
-  studio,
-} from './shared'
-import { key, isChat, isImage } from '../backend/catalog.mjs'
+import { Header, IconBtn, PackRow, Status, useApp, packList, active, bytes, studio } from './shared'
+import { key, isChat, isImage, isSong, speakers } from '../backend/catalog.mjs'
+import { companions, familyOf } from '../backend/recipes.mjs'
 import { projects } from '../backend/projects.mjs'
 import Discover from './Discover'
 import { Glider } from './motion'
 import { Toolbox } from './Toolbox'
 import { version } from '../package.json'
 
+const parts = Object.values(companions).map(([repo, path]) => repo + '/' + path)
+const partial = (f) => parts.includes(key(f))
+const opens = (f, library) => {
+  const model = key(f),
+    family = familyOf(f)
+  if (family) return [family.mode, { model, preset: family.mode === 'video' ? 'wan22' : 'sd' }]
+  if (speakers(library).includes(f)) return ['voice', { model, preset: isSong(model) ? 'song' : 'speech' }]
+  if (isChat(f)) return ['chat', { model }]
+  return isImage(f) ? ['image', { model, preset: 'sd' }] : undefined
+}
 const kinds = [
+  ['voice', 'Voice', (f) => /zonos|kokoro|yue|music|[-_]tts/i.test(key(f))],
   ['chat', 'Chat', (f) => isChat(f) || /mmproj/i.test(f.path)],
-  ['image', 'Image', (f) => isImage(f) || /esrgan/i.test(f.path)],
+  ['image', 'Image', (f) => isImage(f) || /esrgan/i.test(f.path) || familyOf(f)?.mode === 'image'],
   ['video', 'Video', (f) => /wan|umt5/i.test(key(f))],
+  ['shared', 'Shared parts', (f) => partial(f)],
   ['3d', '3D', (f) => /triposr|u-?2-?net/i.test(key(f))],
-  ['voice', 'Voice', (f) => /zonos/i.test(key(f))],
   ['listen', 'Listen', (f) => /whisper/i.test(key(f))],
   ['other', 'Other', () => true],
 ]
@@ -154,8 +147,8 @@ function Installed() {
                 </span>
                 <span className="sub">{pace(state.jobs, key(f))}</span>
                 <span className="amount">{bytes(f.size)}</span>
-                {isChat(f) || isImage(f) ? (
-                  <button className="btn" onClick={() => go(isChat(f) ? 'chat' : 'image', { model: key(f) })}>
+                {opens(f, state.library) ? (
+                  <button className="btn" onClick={() => go(...opens(f, state.library))}>
                     Open
                   </button>
                 ) : null}

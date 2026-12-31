@@ -116,8 +116,17 @@ export const packList = (s) =>
   ].map((p) => ({ ...p, ready: p.ready ?? installed(s.library, p) }))
 
 export const launchOptions = (p) => ({
-  preset: ['minimax', 'pan2', 'zonos', 'enlarge'].includes(p.id) ? p.id : undefined,
-  model: p.files?.length === 1 && p.id !== 'enlarge' ? key(p.files[0]) : undefined,
+  preset: ['minimax', 'pan2', 'zonos', 'enlarge', 'wan22', 'song'].includes(p.id)
+    ? p.id
+    : p.id === 'kokoro'
+      ? 'speech'
+      : undefined,
+  model:
+    p.files?.length === 1 || ['gemma', 'zimage', 'flux2', 'wan22', 'kokoro', 'song'].includes(p.id)
+      ? p.id === 'enlarge'
+        ? undefined
+        : key(p.files[0])
+      : undefined,
 })
 export const modelName = (path) =>
   packs.find((p) => key(p.files[0]) === path)?.name || path?.split('/').at(-1)

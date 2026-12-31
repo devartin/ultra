@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 const [program, ...flags] = process.argv.slice(2)
 const full = flags.includes('--full')
 const deep = flags.includes('--deep')
+const models = flags.includes('--models')
 const place = resolve('output/smoke')
 const root = join(place, 'profile-' + Date.now())
 mkdirSync(root, { recursive: true })
@@ -345,6 +346,196 @@ if (deep) {
     await page.waitForTimeout(900)
     return JSON.stringify(seen.text.slice(0, 160))
   })
+}
+if (models) {
+  const set = (data) => page.evaluate((data) => window.ultra.call('setup', data), data)
+  const get = async (data) => {
+    await set(data)
+    await idle(2400000)
+    const job = (await jobs()).find((j) => j.mode === 'setup')
+    if (job.status !== 'done') throw new Error(job.message)
+  }
+  const free = (test) =>
+    page.evaluate(async (test) => {
+      const { library } = await window.ultra.call('inspect')
+      for (const f of library.filter((f) => new RegExp(test, 'i').test(f.repo + '/' + f.path)))
+        await window.ultra.call('removeModel', { repo: f.repo, path: f.path })
+    }, test)
+  const outcome = async (timeout = 3000000) => {
+    await page.waitForTimeout(600)
+    await idle(timeout)
+    const [job] = await jobs()
+    if (job.status !== 'done') throw new Error(job.message)
+    await page.waitForTimeout(900)
+    return { ...job, took: Math.round((job.ended - job.started) / 1000) + 's' }
+  }
+  const memory = await page.evaluate(async () => (await window.ultra.call('inspect')).system.memory)
+  await step('finds new image models', async () => {
+    await go('Models')
+    await page.getByLabel('Search models').fill('leejet/FLUX.2-klein-4B-GGUF')
+    await page.keyboard.press('Enter')
+    await page.locator('.best').waitFor({ timeout: 40000 })
+    const best = await page.locator('.best').innerText()
+    if (!/helper files/.test(best)) throw new Error('No companion files offered: ' + best)
+    return JSON.stringify(best.replace(/\s+/g, ' '))
+  })
+  const omni = 'ggml-org/LFM3-Omni-2B-GGUF'
+  const attach = async (file, prompt) => {
+    await button('New chat').click()
+    await page.waitForTimeout(500)
+    await page.getByLabel('Chat model').selectOption(omni + '/LFM3-Omni-2B-Q4_K_M.gguf')
+    await page.getByLabel('Add documents').setInputFiles(file)
+    await page.locator('.clip').waitFor({ timeout: 60000 })
+    if (prompt) await page.locator('.composer textarea').fill(prompt)
+    await page.locator('.send').click()
+    const job = await outcome()
+    return { ...job, line: JSON.stringify(job.text.slice(0, 200)) + ' in ' + job.took }
+  }
+  await step('omni model hears', async () => {
+    await get({
+      id: 'files',
+      repo: omni,
+      paths: ['LFM3-Omni-2B-Q4_K_M.gguf', 'mmproj-LFM3-Omni-2B-Q8_0.gguf'],
+    })
+    const { library } = await page.evaluate(() => window.ultra.call('inspect'))
+    console.log('      senses ' + JSON.stringify(library.find((f) => f.senses)?.senses))
+    await go('Chat')
+    const job = await attach(resolve('docs/examples/welcome.wav'), 'What does the speaker say?')
+    if (!job.sounds?.length || !/ultra|welcome|local|studio/i.test(job.text)) throw new Error(job.line)
+    return job.line
+  })
+  await step('omni model sees', async () => {
+    const job = await attach(resolve('docs/examples/cube.png'), 'What shape is this object?')
+    if (!job.images?.length || !/cube|box|block|square/i.test(job.text)) throw new Error(job.line)
+    return job.line
+  })
+  await step('omni model watches', async () => {
+    const data = await page.evaluate(async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 240 })
+      const pen = canvas.getContext('2d')
+      const recorder = new MediaRecorder(canvas.captureStream(20), { mimeType: 'video/webm' })
+      const chunks = []
+      recorder.ondataavailable = (e) => chunks.push(e.data)
+      const over = new Promise((done) => (recorder.onstop = done))
+      recorder.start(200)
+      for (let i = 0; i < 60; i++) {
+        pen.fillStyle = '#fff'
+        pen.fillRect(0, 0, 320, 240)
+        pen.fillStyle = '#d21'
+        pen.beginPath()
+        pen.arc(30 + i * 4.4, 120, 28, 0, 7)
+        pen.fill()
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      recorder.stop()
+      await over
+      return [...new Uint8Array(await new Blob(chunks).arrayBuffer())]
+    })
+    const file = join(place, 'ball.webm')
+    writeFileSync(file, Buffer.from(data))
+    const job = await attach(file, 'What colour is the ball?')
+    if (!job.film || job.images.length < 3 || !/red/i.test(job.text)) throw new Error(job.line)
+    return job.images.length + ' frames, ' + job.line
+  })
+  await step('new voices', async () => {
+    await free('LFM3')
+    await get({ id: 'kokoro' })
+    await go('Voice')
+    await page.getByLabel('Engine').selectOption('speech')
+    await page.waitForFunction(
+      () => document.querySelectorAll('.controls select:last-of-type option').length > 5,
+      null,
+      { timeout: 90000 },
+    )
+    const count = await page.locator('.controls label', { hasText: 'Voice' }).locator('option').count()
+    await page
+      .locator('.composer textarea')
+      .fill('Hello from Ultra. This voice runs on this computer, and nothing leaves it.')
+    await button('Generate speech').click()
+    const job = await outcome()
+    await page.locator('.player .bars i').first().waitFor()
+    return count + ' voices, ' + (await page.locator('.player .sub').innerText()) + ' in ' + job.took
+  })
+  await step('read aloud', async () => {
+    const size = await page.evaluate(
+      async () =>
+        (
+          await window.ultra.call('utter', {
+            text: 'Reading this aloud.',
+            model: 'ggml-org/Kokoro-82M-GGUF/Kokoro-82M-F32.gguf',
+          })
+        ).byteLength,
+    )
+    if (size < 20000) throw new Error('Only ' + size + ' bytes of sound')
+    return size + ' bytes'
+  })
+  const small = async (values) => {
+    if (
+      !(await page
+        .locator('.controls details')
+        .getAttribute('open')
+        .catch(() => null))
+    )
+      await page.locator('.controls summary').click()
+    for (const [name, value] of Object.entries(values))
+      await page.locator('.numbers').getByLabel(name, { exact: true }).fill(value)
+  }
+  await step('flux 2 picture', async () => {
+    await get({ id: 'flux2' })
+    await go('Image')
+    await page.waitForTimeout(500)
+    await page.getByLabel('Engine').selectOption('sd')
+    const steps = await page.locator('.numbers').getByLabel('Steps', { exact: true }).inputValue()
+    if (steps !== '4') throw new Error('Expected four steps, got ' + steps)
+    await small({ Width: '384', Height: '384' })
+    await page.locator('.composer textarea').fill('A green pear on a white table, product photo')
+    await button('Generate image').click()
+    return 'made in ' + (await outcome()).took
+  })
+  await step('flux 2 edit', async () => {
+    await page.locator('input[type=file]').first().setInputFiles(resolve('docs/examples/cube.png'))
+    await page.locator('.composer textarea').fill('Make the object bright blue')
+    await button('Generate image').click()
+    const job = await outcome()
+    if (!job.hasInput) throw new Error('The picture was not used')
+    return 'made in ' + job.took
+  })
+  if (memory > 12e9) {
+    await step('wan 2.2 from a photo', async () => {
+      await free('flux|Qwen3-4B')
+      await get({ id: 'wan22' })
+      await go('Video')
+      await page.waitForTimeout(500)
+      await page.getByLabel('Engine').selectOption('wan22')
+      await small({ Width: '256', Height: '160', Frames: '5', Steps: '3' })
+      await page.locator('input[type=file]').first().setInputFiles(resolve('docs/examples/cube.png'))
+      await page.locator('.composer textarea').fill('The cube slowly turns')
+      await button('Generate video').click()
+      return 'made in ' + (await outcome()).took
+    })
+    await step('song', async () => {
+      await free('wan')
+      await get({ id: 'song' })
+      await go('Voice')
+      await page.getByLabel('Engine').selectOption('song')
+      await page.locator('.controls textarea').first().waitFor()
+      await page.evaluate(async () => {
+        const { library } = await window.ultra.call('inspect')
+        const file = library.find((f) => /YuE2-3B-Q8_0/.test(f.path))
+        await window.ultra.call('generate', {
+          mode: 'voice',
+          preset: 'song',
+          model: file.repo + '/' + file.path,
+          style: 'gentle acoustic folk, soft female vocals',
+          prompt: '[Verse]\nMorning light across the floor\nCoffee steam and an open door',
+          limit: 700,
+        })
+      })
+      const job = await outcome()
+      await page.locator('.player .bars i').first().waitFor()
+      return (await page.locator('.player .sub').innerText()) + ' in ' + job.took
+    })
+  }
 }
 await step('share a model', async () => {
   await go('Tools')

@@ -14,17 +14,14 @@ import {
   FileText,
   Check,
   Download,
-  Play,
   UploadCloud,
   RefreshCw,
   ChevronDown,
-  LoaderCircle,
   X,
   SlidersHorizontal,
   Square,
   AudioLines,
   RotateCcw,
-  MessageSquare,
 } from 'lucide-react'
 import guide from '../docs/4D.md?raw'
 import {
@@ -50,14 +47,16 @@ import {
   call,
   ModelMark,
 } from './shared'
-import { Glider, Wave, blocks, morph, reduced, rehypeWords, useFlow, useFollow } from './motion'
+import { Player, Glider, Wave, blocks, morph, reduced, rehypeWords, useFlow, useFollow } from './motion'
 import { useRich } from './rich'
 import Paint from './Paint'
 import Run, { runnable } from './Run'
 import Talk from './Talk'
 import { Dictate } from './Listen'
 import { route } from '../backend/intent.mjs'
-import { key, isChat, isImage, eyes } from '../backend/catalog.mjs'
+import { key, isChat, isImage, isSong, reader, senses, speakers } from '../backend/catalog.mjs'
+import { familyOf, makers, sizesFor } from '../backend/recipes.mjs'
+import { aloud, hearing, hush, sample, seeing, voiceName, watching } from './attach'
 import { EngineButton } from './Manage'
 import { Result } from './Results'
 
@@ -220,43 +219,24 @@ const saved = (() => {
 })()
 const remember = (values) => localStorage.setItem('chat', JSON.stringify(Object.assign(saved, values)))
 
-async function shrink(file) {
-  const image = await createImageBitmap(file)
-  const scale = Math.min(1, 1280 / Math.max(image.width, image.height))
-  const canvas = new OffscreenCanvas(Math.round(image.width * scale), Math.round(image.height * scale))
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
-  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
-  return {
-    name: 'picture.jpg',
-    data: new Uint8Array(await blob.arrayBuffer()),
-    url: URL.createObjectURL(blob),
-  }
-}
 function Speak({ text }) {
   const [on, set] = useState(false)
-  useEffect(() => () => speechSynthesis.cancel(), [])
+  const { state } = useApp()
+  useEffect(() => hush, [])
   return (
     <IconBtn
       label={on ? 'Stop reading' : 'Read aloud'}
       onClick={() => {
-        speechSynthesis.cancel()
-        if (on) return set(false)
-        const speech = new SpeechSynthesisUtterance(
-          text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_#`>|]/g, ''),
-        )
-        speech.onend = speech.onerror = () => set(false)
-        speechSynthesis.speak(speech)
+        if (on) {
+          hush()
+          return set(false)
+        }
         set(true)
+        aloud(text, state.library).then(() => set(false))
       }}
     >
       {on ? <Square key="stop" className="pop" /> : <Volume2 key="read" className="pop" />}
     </IconBtn>
-  )
-}
-function speakNow(text) {
-  speechSynthesis.cancel()
-  speechSynthesis.speak(
-    new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_#`>|]/g, '')),
   )
 }
 function Revise({ text, save, close }) {
@@ -334,6 +314,15 @@ function RoleEditor({ role, save, close }) {
     </Modal>
   )
 }
+const powers = ({ see, hear }) => (see && hear ? ' (sees, hears)' : see ? ' (sees)' : hear ? ' (hears)' : '')
+function painting(file, memory) {
+  const family = familyOf(file)
+  if (family) {
+    const [width, height] = sizesFor(family, memory).Square
+    return { steps: family.steps, guidance: family.guidance, width, height }
+  }
+  return { steps: 16, ...(/xl|illustrious|pony|noob/i.test(file.path) ? { width: 1024, height: 1024 } : {}) }
+}
 function Chat() {
   const { state, request, go, opts, flash, confirm } = useApp()
   const models = state.library.filter(isChat)
@@ -378,7 +367,7 @@ function Chat() {
   useEffect(() => {
     if (opts.run && opts.initial) send(opts.initial)
   }, [])
-  const painters = state.library.filter(isImage).map(key)
+  const painters = [...makers(state.library).map((m) => m.file), ...state.library.filter(isImage)]
   const plan = useMemo(() => {
     const found = literal || pics.length || revising ? { mode: 'chat' } : route(draft)
     return found.mode === 'image' && !painters.length ? { ...found, missing: true } : found
@@ -390,18 +379,42 @@ function Chat() {
   useEffect(() => {
     if (model && !waiting) call('prepare', { model })
   }, [model])
-  const sees = !!eyes(state.library, model)
+  const can = senses(state.library, model)
+  const film = pics.some((p) => p.kind === 'video')
+  const defaults = film
+    ? 'What happens in this video?'
+    : pics.some((p) => p.kind === 'sound')
+      ? 'What do you hear in this recording?'
+      : pics.length
+        ? 'What is in this picture?'
+        : ''
   const attached = docs ?? latest?.documents ?? []
   const roles = [...assistants, ...own]
   const role = roles.find((a) => a.id === (assistant ?? latest?.assistant ?? ''))
   async function attach(files) {
     for (const file of files) {
       try {
-        if (/^image\//.test(file.type)) {
-          if (!sees)
-            throw new Error('This model can’t see images. Choose one marked “sees images” in Models.')
-          const picture = await shrink(file)
-          setPics((list) => [...list, picture].slice(0, 4))
+        const kind = /^(image|audio|video)\//.exec(file.type)?.[1]
+        if (kind) {
+          if (kind === 'audio' ? !can.hear : !can.see)
+            throw new Error(
+              kind === 'audio'
+                ? 'This model can’t hear. Get an omni model in Models, or open the recording in Listen.'
+                : 'This model can’t see. Get an omni model in Models to share pictures and video.',
+            )
+          setReading(file.name)
+          const added = { id: crypto.randomUUID(), kind: kind === 'audio' ? 'sound' : kind, name: file.name }
+          if (kind === 'image') {
+            const shot = await seeing(file)
+            Object.assign(added, { frames: [shot], url: shot.url })
+          } else if (kind === 'audio') Object.assign(added, { frames: [], sound: await hearing(file) })
+          else {
+            const seen = await watching(file, can.hear)
+            Object.assign(added, seen, { url: seen.frames[0].url })
+          }
+          setPics((list) =>
+            kind === 'video' ? [added] : [...list.filter((p) => p.kind !== 'video'), added].slice(-4),
+          )
           continue
         }
         setReading(file.name)
@@ -478,13 +491,13 @@ function Chat() {
     maxTokens,
     inspectTokens,
   }
-  async function send(text = draft) {
+  async function send(text = draft || defaults) {
     if (!text.trim() || waiting || !models.length) return
     stick.current = true
     const last = jobs.findLast((j) => j.text)
     if (text === draft && ['video', '3d', 'voice'].includes(plan.mode)) {
       set('')
-      if (plan.mode === 'voice' && plan.refers && last) return speakNow(last.text)
+      if (plan.mode === 'voice' && plan.refers && last) return aloud(last.text, state.library)
       return go(plan.mode, { initial: plan.subject, run: true })
     }
     if (text === draft && gel === 'image') {
@@ -495,11 +508,10 @@ function Chat() {
         asked: text,
         prompt: plan.subject,
         refers: plan.refers,
-        model: painters[0],
+        model: key(painters[0]),
         chatModel: model,
         thread,
-        steps: 16,
-        ...(/xl|illustrious|pony|noob/i.test(painters[0]) ? { width: 1024, height: 1024 } : {}),
+        ...painting(painters[0], state.system.memory),
       })
       if (id) {
         update(id)
@@ -511,7 +523,9 @@ function Chat() {
       ...options,
       prompt: text,
       documents: attached,
-      images: pics.map(({ name, data }) => ({ name, data })),
+      images: pics.flatMap((p) => p.frames.map(({ name, data }) => ({ name, data }))).slice(0, 8),
+      sounds: pics.filter((p) => p.sound).map((p) => p.sound),
+      film,
     })
     if (id) {
       update(id)
@@ -571,7 +585,7 @@ function Chat() {
               <select value={model} aria-label="Chat model" onChange={(e) => setModel(e.target.value)}>
                 {models.map((f) => (
                   <option value={key(f)} key={key(f)}>
-                    {modelName(key(f))}
+                    {modelName(key(f)) + powers(senses(state.library, key(f)))}
                   </option>
                 ))}
               </select>
@@ -685,7 +699,11 @@ function Chat() {
                       {role
                         ? role.text
                         : modelName(model) +
-                          ` answers from this ${machine}. Add documents with the paperclip, or choose a role.`}
+                          ` answers from this ${machine}. ${
+                            can.see || can.hear
+                              ? 'Add documents, pictures' + (can.hear ? ', sound' : '') + ' or video'
+                              : 'Add documents'
+                          } with the paperclip, or choose a role.`}
                     </p>
                     <div className="chips" role="group" aria-label="Role">
                       {roles.map((a) => (
@@ -713,12 +731,17 @@ function Chat() {
               jobs.map((j) => (
                 <div className={'exchange ' + (active(j) ? 'arriving' : '')} key={j.id}>
                   {j.images?.length > 0 && (
-                    <div className="shown">
+                    <div className={'shown ' + (j.film ? 'reel' : '')}>
                       {j.images.map((name) => (
                         <img key={name} src={media(j, name)} alt="" />
                       ))}
                     </div>
                   )}
+                  {j.sounds?.map((name) => (
+                    <div className="heard" key={name}>
+                      <Player src={media(j, name)} />
+                    </div>
+                  ))}
                   {revising === j.id ? (
                     <Revise text={j.prompt} save={(text) => resend(j, text)} close={() => revise(null)} />
                   ) : (
@@ -860,7 +883,10 @@ function Chat() {
             attach([...e.dataTransfer.files])
           }}
         >
-          <label className="iconbtn pickfile" title={sees ? 'Add documents or images' : 'Add documents'}>
+          <label
+            className="iconbtn pickfile"
+            title={'Add documents' + (can.see ? ', pictures or video' : '') + (can.hear ? ' and sound' : '')}
+          >
             <Paperclip />
             <input
               type="file"
@@ -877,9 +903,13 @@ function Chat() {
             {(attached.length > 0 || pics.length > 0 || reading) && (
               <div className="attached">
                 {pics.map((p, i) => (
-                  <span className="clip" key={p.url}>
-                    <img src={p.url} alt="" />
-                    <IconBtn label="Remove image" onClick={() => setPics(pics.filter((_, n) => n !== i))}>
+                  <span className={'clip ' + p.kind} key={p.id}>
+                    {p.url ? <img src={p.url} alt="" /> : <AudioLines />}
+                    {p.kind !== 'image' && <span className="ellipsis">{p.name}</span>}
+                    <IconBtn
+                      label={'Remove ' + p.name}
+                      onClick={() => setPics(pics.filter((_, n) => n !== i))}
+                    >
                       <X />
                     </IconBtn>
                   </span>
@@ -905,7 +935,8 @@ function Chat() {
               value={draft}
               onChange={(e) => set(e.target.value)}
               placeholder={
-                jobs.length ? 'Reply, or ask for a picture' : 'Ask anything, or describe a picture'
+                defaults ||
+                (jobs.length ? 'Reply, or ask for a picture' : 'Ask anything, or describe a picture')
               }
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -952,7 +983,7 @@ function Chat() {
               className="send"
               aria-label="Send message"
               onClick={() => send()}
-              disabled={!models.length || !draft.trim()}
+              disabled={!models.length || !(draft.trim() || defaults) || !!reading}
             >
               <ArrowUp key={latest?.id} className="launch" />
             </button>
@@ -964,7 +995,7 @@ function Chat() {
 }
 const presets = {
   image: [
-    ['sd', 'Stable Diffusion · built in'],
+    ['sd', 'Pictures · built in'],
     ['cutout', 'Remove a background'],
     ['enlarge', 'Enlarge four times'],
     ['minimax', 'MiniMax H3 Image'],
@@ -973,6 +1004,7 @@ const presets = {
   ],
   video: [
     ['wan', 'Wan 2.1 · built in'],
+    ['wan22', 'Wan 2.2 · built in'],
     ['4d', '4DAnyone · GPU worker'],
     ['pan2', 'PAN 2'],
     ['video', 'Stable Video Diffusion'],
@@ -987,11 +1019,15 @@ const presets = {
   voice: [
     ['system', `${machine} voices · built in`],
     ['zonos', 'ZONOS3-Mini'],
+    ['speech', 'Downloaded voices'],
+    ['song', 'Songs'],
   ],
 }
 const initial = {
   sd: { steps: 16, guidance: 7, width: 512, height: 512 },
   wan: { steps: 12, guidance: 5, width: 320, height: 192, frames: 9, fps: 8 },
+  wan22: { steps: 20, guidance: 5, width: 512, height: 288, frames: 25, fps: 24 },
+  speech: { speed: 1 },
   minimax: { width: 2048, height: 2048, steps: 6, guidance: 1 },
   pan2: { width: 1248, height: 704, steps: 50, guidance: 2.5, frames: 49, fps: 24 },
   image: { width: 512, height: 512, steps: 24, guidance: 7 },
@@ -1003,6 +1039,7 @@ const examples = {
   image: 'A red fox among ferns in soft morning light, close-up wildlife photograph',
   video: 'A small red sailboat glides across a calm blue lake, sunlight rippling over the water',
   voice: 'Welcome to Ultra, your local creative studio.',
+  song: '[Verse]\nMorning light across the floor\nCoffee steam and an open door\n\n[Chorus]\nOh, take it slow, take it slow\nLet the quiet river go',
 }
 function Upload({ audio, video = false, input, change }) {
   const { flash } = useApp()
@@ -1181,27 +1218,9 @@ function FourD() {
     </div>
   )
 }
-async function readInput(file, voice) {
-  const bytes = await file.arrayBuffer()
-  if (!voice || mac) return { name: file.name, data: new Uint8Array(bytes) }
-  const sound = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes)
-  const samples = sound.getChannelData(0)
-  const wav = new DataView(new ArrayBuffer(44 + samples.length * 2))
-  const text = (at, value) => [...value].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)))
-  text(0, 'RIFF')
-  wav.setUint32(4, 36 + samples.length * 2, true)
-  text(8, 'WAVEfmt ')
-  wav.setUint32(16, 16, true)
-  wav.setUint16(20, 1, true)
-  wav.setUint16(22, 1, true)
-  wav.setUint32(24, 44100, true)
-  wav.setUint32(28, 88200, true)
-  wav.setUint16(32, 2, true)
-  wav.setUint16(34, 16, true)
-  text(36, 'data')
-  wav.setUint32(40, samples.length * 2, true)
-  samples.forEach((v, i) => wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true))
-  return { name: 'reference.wav', data: new Uint8Array(wav.buffer) }
+async function readInput(file, voice, always) {
+  if (voice && (always || !mac)) return sample(file)
+  return { name: file.name, data: new Uint8Array(await file.arrayBuffer()) }
 }
 export function reference(opts, preset) {
   if (opts.input !== undefined && (!opts.preset || opts.preset === preset)) return opts.input
@@ -1244,29 +1263,42 @@ function Create({ preset, prompt, type, setPreset }) {
     trellis = preset === 'trellis',
     zonos = preset === 'zonos',
     system = preset === 'system',
+    speech = preset === 'speech',
+    song = preset === 'song',
     isVoice = page === 'voice'
   const external = custom || ['image', 'video', '3d', 'minimax', 'pan2', 'trellis'].includes(preset)
   const source = ['3d', 'trellis', 'mesh', 'video', 'cutout', 'enlarge'].includes(preset),
-    attach = source || zonos || custom || page === 'image' || preset === 'pan2'
+    attach = source || zonos || custom || page === 'image' || ['pan2', 'wan22'].includes(preset)
   const large = ['pan2', 'minimax'].includes(preset)
-  const available = state.library.filter(isImage).map(key)
-  const pack = packList(state).find((p) => p.id === (preset === 'cutout' ? 'mesh' : preset))
+  const available = [
+    ...makers(state.library).map((m) => key(m.file)),
+    ...state.library.filter(isImage).map(key),
+  ]
+  const owned = {
+    sd: available,
+    wan22: makers(state.library, 'video').map((m) => key(m.file)),
+    speech: speakers(state.library)
+      .map(key)
+      .filter((m) => !isSong(m)),
+    song: speakers(state.library).map(key).filter(isSong),
+  }[preset]
+  const pack = packList(state).find((p) => p.id === ({ cutout: 'mesh', speech: 'kokoro' }[preset] || preset))
   const models =
-    preset === 'sd'
-      ? available
-      : (large
-          ? remote?.diffusionModels?.filter((name) =>
-              name.toLowerCase().includes(preset === 'pan2' ? 'pan2' : 'minimax'),
-            )
-          : trellis
-            ? remote?.profiles
-            : remote?.checkpoints?.filter((name) =>
-                preset === 'video'
-                  ? /svd|stable.video.diffusion/i.test(name)
-                  : preset === '3d'
-                    ? /hunyuan.?3d/i.test(name)
-                    : true,
-              )) || []
+    owned ||
+    (large
+      ? remote?.diffusionModels?.filter((name) =>
+          name.toLowerCase().includes(preset === 'pan2' ? 'pan2' : 'minimax'),
+        )
+      : trellis
+        ? remote?.profiles
+        : remote?.checkpoints?.filter((name) =>
+            preset === 'video'
+              ? /svd|stable.video.diffusion/i.test(name)
+              : preset === '3d'
+                ? /hunyuan.?3d/i.test(name)
+                : true,
+          )) ||
+    []
   const target = large
     ? models.find((s) => s.toLowerCase().includes(preset === 'pan2' ? 'pan2' : 'minimax'))
     : preset === '3d'
@@ -1275,30 +1307,70 @@ function Create({ preset, prompt, type, setPreset }) {
         ? models.find((s) => /svd|stable.video.diffusion/i.test(s))
         : models[0]
   const model = models.includes(choice) ? choice : target || ''
-  const need = preset === 'sd' ? !models.length : large ? !target && !pack.ready : pack && !pack.ready
+  const family =
+    preset === 'sd'
+      ? familyOf(state.library.find((f) => key(f) === model) || { repo: '', path: '' })
+      : undefined
+  const clones = speech && !/kokoro|soprano|tiny-voca/i.test(model)
+  const matches = zonos || clones
+  const need = owned ? !models.length : large ? !target && !pack.ready : pack && !pack.ready
   const job = state.jobs.find((j) => j.id === id)
   const enabled =
     !need &&
     (!source ? (custom && workflow) || prompt.trim() : input) &&
-    (!zonos || !input || authorized) &&
+    (!matches || !input || authorized) &&
     (!external || !!remote) &&
     (custom ? !!workflow : !external || !!model || large)
-  const voices = zonos ? state.zonos.voices.map((name) => ({ name })) : state.voices
+  const [cast, setCast] = useState([])
+  useEffect(() => {
+    if (!speech || !model) return
+    let live = true
+    call('voices', { model }).then(
+      (list) => live && setCast(list.map((name) => ({ name, label: voiceName(name) }))),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [model])
+  const [style, setStyle] = useKept(preset + '.style', undefined, ''),
+    [length, setLength] = useKept(preset + '.length', undefined, 'Short')
+  const voices = song
+    ? []
+    : speech
+      ? cast
+      : zonos
+        ? state.zonos.voices.map((name) => ({ name }))
+        : state.voices
   const selectedVoice =
-    voice ||
+    (speech ? cast.find((v) => v.name === voice)?.name : voice) ||
     (zonos ? 'Savannah' : voices.find((v) => v.name.startsWith('Samantha'))?.name || voices[0]?.name || '')
 
   const xl = preset === 'sd' && /xl|illustrious|pony|noob/i.test(model)
-  const shapes = sizes[xl ? 'large' : 'small']
+  const shapes = sizesFor(family, state.system.memory) || sizes[xl ? 'large' : 'small']
   const same =
     (c) =>
     ([w, h]) =>
       w === c.width && h === c.height
 
   const carried = Object.entries(sizes[xl ? 'small' : 'large']).find(([, size]) => same(chosen)(size))?.[0]
+  const made = family && {
+    steps: family.steps,
+    guidance: family.guidance,
+    width: shapes.Square[0],
+    height: shapes.Square[1],
+  }
+  const { by, ...held } = chosen
   const config =
-    preset === 'sd' && carried ? { ...chosen, width: shapes[carried][0], height: shapes[carried][1] } : chosen
+    preset !== 'sd'
+      ? held
+      : by !== family?.id
+        ? made || initial.sd
+        : carried && !family
+          ? { ...held, width: shapes[carried][0], height: shapes[carried][1] }
+          : held
   const shape = Object.keys(shapes).find((name) => same(config)(shapes[name]))
+  const adjust = (next) => setConfig(family ? { ...next, by: family.id } : next)
   async function connect(manual = false) {
     setBusy(true)
     try {
@@ -1320,7 +1392,7 @@ function Create({ preset, prompt, type, setPreset }) {
     if (preset === 'sd') for (let n = 1; n < count; n++) await make(n)
   }
   async function make(n) {
-    const data = input ? await readInput(input, isVoice) : null
+    const data = input ? await readInput(input, isVoice, speech) : null
     return request('generate', {
       mode: page,
       preset,
@@ -1331,6 +1403,8 @@ function Create({ preset, prompt, type, setPreset }) {
       input: data,
       negative,
       ...config,
+      style,
+      limit: song && length === 'Short' ? 2200 : undefined,
       voice: selectedVoice,
       authorized,
       seed: seed === '' ? -1 : Number(seed) + n,
@@ -1352,7 +1426,7 @@ function Create({ preset, prompt, type, setPreset }) {
       prompt,
       negative,
       model,
-      steps: Math.max(20, config.steps),
+      steps: family ? config.steps : Math.max(20, config.steps),
       guidance: config.guidance,
       seed: -1,
       ...parts,
@@ -1364,7 +1438,7 @@ function Create({ preset, prompt, type, setPreset }) {
   }
   async function polish() {
     setPolishing(true)
-    const better = await request('polish', { prompt, kind: page, model: saved.model })
+    const better = await request('polish', { prompt, kind: song ? 'song' : page, model: saved.model })
     if (typeof better !== 'string') return setPolishing(false)
     setPlainer(prompt)
     const words = reduced() ? [better] : better.split(/(?<=\s)/)
@@ -1378,7 +1452,8 @@ function Create({ preset, prompt, type, setPreset }) {
     .filter((j) => j.mode === page && (active(j) || (j.status === 'done' && j.files?.length)))
     .slice(0, 30)
   const shown = job || (opts.input || opts.run ? undefined : past[0])
-  const noun = { voice: 'speech', '3d': '3D model' }[page] || page
+  const noun = song ? 'song' : { voice: 'speech', '3d': '3D model' }[page] || page
+  const example = examples[song ? 'song' : page]
   useEffect(() => {
     if (!opts.run || opts.started || !enabled) return
     opts.started = true
@@ -1392,6 +1467,7 @@ function Create({ preset, prompt, type, setPreset }) {
     frames: 'Frames',
     fps: 'FPS',
     rate: 'Words per minute',
+    speed: 'Speed',
   }
   return (
     <div className="workspace">
@@ -1459,9 +1535,9 @@ function Create({ preset, prompt, type, setPreset }) {
         </div>
       )}
       <div className={'composer slab ' + (source ? 'source' : '')} style={{ gridRow: 3 }}>
-        {attach && !painting && (
+        {(attach || clones) && !painting && (
           <Upload
-            audio={zonos}
+            audio={matches}
             input={input}
             change={(f) => {
               change(f)
@@ -1482,7 +1558,7 @@ function Create({ preset, prompt, type, setPreset }) {
             ) : (
               <textarea
                 autoFocus
-                aria-label={isVoice ? 'Script' : 'Prompt'}
+                aria-label={song ? 'Lyrics' : isVoice ? 'Script' : 'Prompt'}
                 value={prompt}
                 maxLength={zonos ? 1000 : 16000}
                 onChange={(e) => type(e.target.value)}
@@ -1496,23 +1572,33 @@ function Create({ preset, prompt, type, setPreset }) {
                 placeholder={
                   painting
                     ? 'What should be there instead?'
-                    : isVoice
-                      ? 'Enter the text to read aloud…'
-                      : examples[page] || 'Describe the result…'
+                    : song
+                      ? 'Write the lyrics, or a few words about the song'
+                      : isVoice
+                        ? 'Enter the text to read aloud…'
+                        : input && family?.edits
+                          ? 'Say what to change, like “make it snow”'
+                          : example || 'Describe the result…'
                 }
               />
             )}
-            {zonos && input && (
+            {matches && input && (
               <label className="row sub">
                 <input type="checkbox" checked={authorized} onChange={(e) => consent(e.target.checked)} />I
                 have permission to use this voice.
               </label>
             )}
-            {!source && !isVoice && !painting && prompt.trim() && thinker && (
+            {!source && (!isVoice || song) && !painting && prompt.trim() && thinker && (
               <div className="row">
                 <button className="inline" disabled={polishing} onClick={polish}>
                   <WandSparkles className={polishing ? 'conjure' : ''} />
-                  {polishing ? 'Adding detail' : 'Add detail'}
+                  {song
+                    ? polishing
+                      ? 'Writing lyrics'
+                      : 'Write lyrics from this'
+                    : polishing
+                      ? 'Adding detail'
+                      : 'Add detail'}
                 </button>
                 {plainer && plainer !== prompt && !polishing && (
                   <button
@@ -1527,8 +1613,8 @@ function Create({ preset, prompt, type, setPreset }) {
                 )}
               </div>
             )}
-            {!source && !painting && !prompt && examples[page] && (
-              <button className="inline self" onClick={() => type(examples[page])}>
+            {!source && !painting && !prompt && example && (
+              <button className="inline self" onClick={() => type(example)}>
                 Try an example
               </button>
             )}
@@ -1618,8 +1704,15 @@ function Create({ preset, prompt, type, setPreset }) {
                   ))}
                 </select>
               </label>
-              {preset === 'sd' && (
-                <button className="inline self" onClick={() => go('hub', { task: 'image' })}>
+              {owned && (
+                <button
+                  className="inline self"
+                  onClick={() =>
+                    go('hub', {
+                      task: { image: 'image', video: 'text-to-video', voice: 'text-to-speech' }[page],
+                    })
+                  }
+                >
                   Find more models
                 </button>
               )}
@@ -1634,13 +1727,36 @@ function Create({ preset, prompt, type, setPreset }) {
             No system voices were found. Install eSpeak NG, or choose ZONOS3-Mini above for natural speech.
           </p>
         )}
-        {isVoice && voices.length > 0 && (!input || !zonos) && (
+        {song && (
+          <label className="field">
+            Style
+            <textarea
+              className="input"
+              rows="3"
+              placeholder="Dreamy indie pop, soft female vocals, 96 BPM"
+              value={style}
+              onChange={(e) => setStyle(e.target.value)}
+            />
+          </label>
+        )}
+        {song && (
+          <div className="field">
+            Length
+            <Segments value={length} options={['Short', 'Full song']} change={setLength} />
+            <span className="sub">
+              {length === 'Short'
+                ? 'Up to about a minute of music.'
+                : 'Up to six minutes of music. This can take a long time to make.'}
+            </span>
+          </div>
+        )}
+        {isVoice && voices.length > 0 && (!input || !matches) && (
           <label className="field">
             Voice
             <select value={selectedVoice} onChange={(e) => setVoice(e.target.value)}>
               {voices.map((v, i) => (
                 <option key={i} value={v.name}>
-                  {v.name}
+                  {v.label || v.name}
                   {v.language && !v.name.includes('(') ? ' (' + v.language.replace('_', '-') + ')' : ''}
                 </option>
               ))}
@@ -1653,7 +1769,7 @@ function Create({ preset, prompt, type, setPreset }) {
             <Segments
               value={shape}
               options={Object.keys(shapes)}
-              change={(name) => setConfig({ ...config, width: shapes[name][0], height: shapes[name][1] })}
+              change={(name) => adjust({ ...config, width: shapes[name][0], height: shapes[name][1] })}
             />
           </div>
         )}
@@ -1663,17 +1779,19 @@ function Create({ preset, prompt, type, setPreset }) {
             <Segments value={String(count)} options={['1', '2', '4']} change={(n) => setCount(Number(n))} />
           </div>
         )}
-        {preset === 'wan' && (
+        {['wan', 'wan22'].includes(preset) && (
           <div className="field">
             Quality
             <Segments
-              value={config.frames === initial.wan.frames ? 'Quick draft' : 'Higher quality'}
+              value={config.frames === initial[preset].frames ? 'Quick draft' : 'Higher quality'}
               options={['Quick draft', 'Higher quality']}
               change={(name) =>
-                setConfig(
+                adjust(
                   name === 'Quick draft'
-                    ? initial.wan
-                    : { ...initial.wan, width: 480, height: 272, frames: 33, steps: 24, fps: 16 },
+                    ? initial[preset]
+                    : preset === 'wan22'
+                      ? { ...initial.wan22, width: 832, height: 480, frames: 49 }
+                      : { ...initial.wan, width: 480, height: 272, frames: 33, steps: 24, fps: 16 },
                 )
               }
             />
@@ -1683,7 +1801,7 @@ function Create({ preset, prompt, type, setPreset }) {
             </span>
           </div>
         )}
-        {!isVoice && !source && preset !== 'minimax' && (
+        {!isVoice && !source && preset !== 'minimax' && !(family && config.guidance <= 1) && (
           <label className="field">
             Leave out
             <textarea
@@ -1704,7 +1822,7 @@ function Create({ preset, prompt, type, setPreset }) {
               max="350"
               step="5"
               value={config.rate}
-              onChange={(e) => setConfig({ ...config, rate: +e.target.value })}
+              onChange={(e) => adjust({ ...config, rate: +e.target.value })}
             />
           </label>
         ) : (
@@ -1722,9 +1840,15 @@ function Create({ preset, prompt, type, setPreset }) {
                       type="number"
                       value={v}
                       step={
-                        k === 'guidance' ? 0.5 : k === 'frames' && ['pan2', 'wan'].includes(preset) ? 4 : 1
+                        k === 'guidance'
+                          ? 0.5
+                          : k === 'speed'
+                            ? 0.1
+                            : k === 'frames' && ['pan2', 'wan', 'wan22'].includes(preset)
+                              ? 4
+                              : 1
                       }
-                      onChange={(e) => setConfig({ ...config, [k]: +e.target.value })}
+                      onChange={(e) => adjust({ ...config, [k]: +e.target.value })}
                     />
                   </label>
                 ))}
@@ -1768,14 +1892,22 @@ function Create({ preset, prompt, type, setPreset }) {
 }
 export default function Studio() {
   const { page, opts, state } = useApp()
-  const [prompt, type] = useKept(page + '.prompt', opts.initial, '')
+  const words = useKept(page + '.prompt', opts.initial, ''),
+    lyrics = useKept(page + '.lyrics', undefined, '')
   const choices = presets[page]
   const [preset, setPreset] = useKept(
     page + '.engine',
     opts.preset || (opts.model && page === 'image' ? 'sd' : undefined),
-    page === 'voice' && state.zonos.ready ? 'zonos' : choices?.[0][0],
+    page === 'voice' && state.zonos.ready
+      ? 'zonos'
+      : page === 'voice' && reader(state.library)
+        ? 'speech'
+        : page === 'video' && makers(state.library, 'video').length
+          ? 'wan22'
+          : choices?.[0][0],
   )
   if (page === 'chat') return <Chat />
+  const [prompt, type] = preset === 'song' ? lyrics : words
   return (
     <>
       <Header title={studio(page)[1]}>

@@ -41,7 +41,8 @@ if (!existsSync(join(electron, 'Electron.app'))) node('node_modules/electron/ins
 if (read(join(electron, 'version')).trim() !== pkg.devDependencies.electron) {
   throw new Error('Electron version mismatch. Reinstall the locked dependencies with npm ci.')
 }
-if (!existsSync(join(root, 'output/Ultra.icns'))) node('scripts/icon.mjs')
+node('scripts/icon.mjs')
+const adaptive = join(root, 'output/adaptive/Assets.car')
 for (const file of [
   'dist/index.html',
   pkg.main,
@@ -79,6 +80,7 @@ function brand(bundle, executable, id, main = false) {
   if (main) {
     Object.assign(fields, {
       CFBundleIconFile: 'Ultra.icns',
+      ...(existsSync(adaptive) ? { CFBundleIconName: 'Ultra' } : {}),
       LSMinimumSystemVersion: '26.0',
       NSMicrophoneUsageDescription:
         'Ultra listens when you dictate, record or talk. Sound stays on this Mac.',
@@ -131,6 +133,7 @@ async function assemble(app) {
   unlinkSync(join(resources, 'default_app.asar'))
   unlinkSync(join(resources, 'electron.icns'))
   copyFileSync(join(root, 'output/Ultra.icns'), join(resources, 'Ultra.icns'))
+  if (existsSync(adaptive)) copyFileSync(adaptive, join(resources, 'Assets.car'))
   copyFileSync(join(root, 'LICENSE'), join(resources, 'LICENSE.txt'))
   copyFileSync(join(electron, 'LICENSE'), join(resources, 'LICENSE.electron.txt'))
   const engine = join(frameworks, 'Electron Framework.framework/Versions/A/Resources')
