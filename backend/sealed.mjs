@@ -1,4 +1,5 @@
 import { BrowserWindow, session } from 'electron'
+import { unlessStopped } from './signals.mjs'
 
 const program = `(async (code, { files, tables }) => {
   const said = []
@@ -9,9 +10,20 @@ const program = `(async (code, { files, tables }) => {
     const plain = (k, x) => (typeof x === 'bigint' ? String(x) : x instanceof Map || x instanceof Set ? [...x] : x)
     return JSON.stringify(v, plain, 1) ?? String(v)
   }
-  console.log = console.info = console.warn = console.error = (...all) => said.push(all.map(show).join(' '))
+  console.log = console.info = console.warn = console.error = (...all) => void said.push(all.map(show).join(' '))
     const pick = (name) => { const last = String(name).split('/').at(-1); return tables[last] || files[last] }
-  Object.assign(window, { files, tables, require: (name) => /^(node:)?fs/.test(name) ? { readFileSync: (path) => files[String(path).split('/').at(-1)] } : pick(name) })
+  const list = (rows) => (Array.isArray(rows) ? rows : pick(rows) || [])
+  const number = (v) => (typeof v === 'number' ? v : Number(String(v ?? '').replace(/[^\\d.-]/g, '')) || 0)
+  const sum = (rows, column) => list(rows).reduce((n, row) => n + number(column === undefined ? row : row?.[column]), 0)
+  const average = (rows, column) => (list(rows).length ? sum(rows, column) / list(rows).length : 0)
+  const groupSum = (rows, by, column) => { const all = {}; for (const row of list(rows)) all[row[by]] = (all[row[by]] || 0) + number(row[column]); return all }
+  const worth = (row) => Object.values(row || {}).filter((v) => typeof v === 'number')
+  const rowTotal = (row) => worth(row).reduce((a, b) => a + b, 0)
+  const columnTotals = (rows) => { const all = {}; for (const row of list(rows)) for (const [name, v] of Object.entries(row)) if (typeof v === 'number') all[name] = (all[name] || 0) + v; return all }
+  for (const table of Object.values(tables)) for (const name of ['rows', 'data']) Object.defineProperty(table, name, { value: table })
+  const only = Object.values(tables).length === 1 ? Object.values(tables)[0] : undefined
+  if (only) Object.assign(window, { rows: only, data: only })
+  Object.assign(window, { rowTotal, columnTotals, sum, average, groupSum, files, tables, require: (name) => /^(node:)?fs/.test(name) ? { readFileSync: (path) => files[String(path).split('/').at(-1)] } : pick(name) })
 
   try {
     let value
@@ -57,23 +69,20 @@ async function room() {
   await box.loadURL('about:blank')
   return box
 }
-export async function compute(code, files, signal, limit = 8000) {
+export async function compute(code, data, signal, limit = 8000) {
   const box = await room()
-  let timer, stop
+  let timer
   try {
-    const late = new Promise((resolve, reject) => {
+    const late = new Promise((resolve) => {
       timer = setTimeout(() => resolve({ error: 'The code ran for too long and was stopped.' }), limit)
-      stop = () => reject(signal.reason)
-      signal?.addEventListener('abort', stop, { once: true })
     })
     const work = box.webContents.executeJavaScript(
-      program + '(' + JSON.stringify(code) + ', ' + JSON.stringify(files) + ')',
+      program + '(' + JSON.stringify(code) + ', ' + JSON.stringify(data) + ')',
     )
     work.catch(() => {})
-    return await Promise.race([work, late])
+    return await unlessStopped(signal, Promise.race([work, late]))
   } finally {
     clearTimeout(timer)
-    signal?.removeEventListener('abort', stop)
     if (!box.isDestroyed()) {
       box.webContents.forcefullyCrashRenderer()
       box.destroy()

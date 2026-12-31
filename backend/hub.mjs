@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { ggufFacts, isStyle, sensesOf, supports } from './arch.mjs'
 import { isImage } from './catalog.mjs'
 import { familyOf } from './recipes.mjs'
+import { unlessStopped } from './signals.mjs'
 import { taskFor, sorts, parameters } from './tasks.mjs'
 
 const origin = 'https://huggingface.co'
@@ -301,11 +302,8 @@ export function createHub(dataRoot) {
     signal?.throwIfAborted()
     const absolutePath = await local(options, true)
     const key = absolutePath.toLowerCase().normalize()
-    const stopped = new Promise((_, reject) =>
-      signal?.addEventListener('abort', () => reject(signal.reason), { once: true }),
-    )
-    stopped.catch(() => {})
-    while (active.has(key)) await Promise.race([active.get(key), stopped])
+    while (active.has(key)) await unlessStopped(signal, active.get(key))
+    signal?.throwIfAborted()
     let finished
     active.set(key, new Promise((resolve) => (finished = resolve)))
     try {

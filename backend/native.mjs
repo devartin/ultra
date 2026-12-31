@@ -470,9 +470,14 @@ export async function chat({
       if (!server.caps.supports_tool_calls) tools.length = 0
     }
     const extra = []
+    let retry,
+      retried = 0
+
     const said = { text: '', thinking: '' }
     for (let round = 1; ; round++) {
-      const forced = first && round === 1 && tools.length ? [kit[first].spec] : undefined
+      const must = round === 1 ? first : retry
+      const forced = must && tools.length ? [kit[must].spec] : undefined
+      retry = undefined
       const offered = forced || (tools.length && round <= 6 ? tools : undefined)
       let res
       for (
@@ -500,7 +505,7 @@ export async function chat({
             ],
             stream: true,
             ...(offered ? { tools: offered } : {}),
-            ...(forced ? { tool_choice: { type: 'function', function: { name: first } } } : {}),
+            ...(forced ? { tool_choice: { type: 'function', function: { name: must } } } : {}),
             ...(inspectTokens ? { logprobs: true, top_logprobs: 4 } : {}),
             temperature,
             max_tokens: limit,
@@ -526,6 +531,15 @@ export async function chat({
       said.thinking += reply.thinking
       stats.speed = reply.speed
       const calls = offered ? reply.calls.filter((call) => call?.name) : []
+      const written =
+        !calls.length &&
+        must === 'run_code' &&
+        /```(?:js|javascript)?\s*\n([\s\S]+?)```/i.exec(reply.text)?.[1]
+      if (written) {
+        calls.push({ id: '', name: 'run_code', input: JSON.stringify({ code: written }) })
+        said.text = said.text.slice(0, -reply.text.length)
+        reply.text = ''
+      }
       if (!calls.length) break
       extra.push({
         role: 'assistant',
@@ -541,9 +555,13 @@ export async function chat({
         try {
           input = JSON.parse(call.input || '{}')
         } catch {}
-        const content = kit[call.name]
+        const { text: content, failed } = kit[call.name]
           ? await onCall(call.name, input)
-          : 'There is no tool called ' + call.name + '. Answer without it.'
+          : { text: 'There is no tool called ' + call.name + '. Answer without it.' }
+        if (failed && call.name === 'run_code' && retried < 2) {
+          retry = call.name
+          retried++
+        }
         extra.push({ role: 'tool', tool_call_id: call.id || 'call-' + round + '-' + i, content })
       }
       if (said.text.trim()) said.text = said.text.trimEnd() + '\n\n'

@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { find, passages } from './documents.mjs'
 import { readPages, readText } from './readers.mjs'
-import { tablesIn } from './tables.mjs'
+import { askTable, choices, shapeOf, tablesIn } from './tables.mjs'
 
 const agent = 'Ultra/2.2 (https://github.com/devartin/ultra)'
 const spec = (name, description, properties) => ({
@@ -133,6 +133,7 @@ export function firstTool(prompt, kit, files = {}) {
   const words = prompt.trim()
   if (words.length > 700) return undefined
   const data = Object.keys(tablesIn(files)).length > 0
+  if (data && kit.ask_table && counts.test(words)) return 'ask_table'
   if (kit.run_code && (reckons.test(words) || (data && counts.test(words)))) return 'run_code'
   if (kit.read_page && linksIn(words).length) return 'read_page'
   const fact =
@@ -145,18 +146,57 @@ export const asksPicture = (prompt) =>
     prompt,
   ) && !/\b(?:this|that|my|the attached) (?:picture|image|drawing|photo)\b/i.test(prompt)
 
+function describeTable(name, rows, alone) {
+  const place = alone ? 'rows' : 'tables[' + JSON.stringify(name) + ']'
+  if (!rows.length) return place + ' is an empty list. The file has headings but no data.'
+  const columns = Object.keys(rows[0])
+  const sample = rows.slice(0, 60)
+  const numeric = columns.filter(
+    (c) => sample.filter((r) => typeof r[c] === 'number').length > sample.length / 2,
+  )
+  const label = columns.find((c) => !numeric.includes(c) && rows[0][c] !== '')
+  const quote = JSON.stringify
+  const lines = [
+    place +
+      ' holds the ' +
+      rows.length +
+      ' rows of ' +
+      name +
+      ' and is already loaded. The first row is ' +
+      clip(quote(rows[0]), 700) +
+      '.',
+  ]
+  if (numeric.length) {
+    const pick = label ? '.filter(r => r[' + quote(label) + '] === ' + quote(rows[0][label]) + ')' : ''
+    lines.push('Total of a column: sum(' + place + ', ' + quote(numeric[0]) + ').')
+    if (pick) lines.push('Only some rows: sum(' + place + pick + ', ' + quote(numeric[0]) + ').')
+    if (label)
+      lines.push('Totals by group: groupSum(' + place + ', ' + quote(label) + ', ' + quote(numeric[0]) + ').')
+    if (numeric.length > 1) {
+      lines.push('Total of every column: columnTotals(' + place + ').')
+      if (label)
+        lines.push(
+          'Total across one row: rowTotal(' +
+            place +
+            '.find(r => r[' +
+            quote(label) +
+            '] === ' +
+            quote(rows[0][label]) +
+            ')).',
+        )
+    }
+    lines.push('average(' + place + ', ' + quote(numeric[0]) + ') gives the average.')
+  }
+  return lines.join(' ')
+}
+
 export function kitFor({ compute, web, links = [], files = {}, paint }) {
   const kit = {}
   const tables = tablesIn(files)
+  const alone = Object.keys(tables).length === 1
   const described = Object.keys(files).map((name) =>
     tables[name]
-      ? 'tables[' +
-        JSON.stringify(name) +
-        '] is a list of ' +
-        tables[name].length +
-        ' rows such as ' +
-        JSON.stringify(tables[name][0]) +
-        '.'
+      ? describeTable(name, tables[name], alone)
       : 'files[' + JSON.stringify(name) + '] is the full text of that file.',
   )
   if (compute)
@@ -164,25 +204,77 @@ export function kitFor({ compute, web, links = [], files = {}, paint }) {
       spec: spec(
         'run_code',
         'Run plain JavaScript to get an exact answer. Use it for every calculation, percentage, date, count, sort or conversion instead of working it out yourself. The value of the last line is the result.' +
-          (described.length
-            ? ' Already loaded, so never import or require anything: ' + described.join(' ')
-            : ''),
+          (described.length ? ' Never import, require or retype any data. ' + described.join(' ') : ''),
         { code: { type: 'string', description: 'JavaScript code' } },
       ),
       doing: 'Working it out…',
       show: ({ code }) => String(code || '').trim(),
       async run({ code }, { signal }) {
         const { value, error } = await compute(String(code || ''), { files, tables }, signal)
-        if (error)
-          throw new Error(
-            clip(error, 600) + (described.length ? ' Use this instead: ' + described.join(' ') : ''),
-          )
+        if (error) throw new Error(clip(error, 600) + (described.length ? ' ' + described.join(' ') : ''))
         return {
           text:
             'The code finished. Its exact final result is: ' +
             clip(value || 'nothing', 6000) +
             '\nGive this result as it is. Do not calculate anything again.',
           shown: clip(value || 'No result', 1200),
+        }
+      },
+    }
+  const [[sheet, rows] = []] = alone ? Object.entries(tables) : []
+  const shape = rows?.length ? shapeOf(rows) : undefined
+  if (shape?.numbers.length)
+    kit.ask_table = {
+      spec: {
+        type: 'function',
+        function: {
+          name: 'ask_table',
+          description:
+            'Work something out from the ' +
+            rows.length +
+            ' rows of ' +
+            sheet +
+            '. Columns: ' +
+            Object.keys(rows[0]).join(', ') +
+            '.',
+          parameters: {
+            type: 'object',
+            properties: {
+              only: {
+                enum: [choices.all, ...shape.values.keys()],
+                description: 'Use one name if the question is about it, otherwise ' + choices.all,
+              },
+              measure: { enum: [...shape.numbers, ...(shape.numbers.length > 1 ? [choices.every] : [])] },
+              how: { enum: choices.hows },
+              split: {
+                enum: [
+                  choices.whole,
+                  ...shape.labels,
+                  ...shape.dates.flatMap((c) => ['month of ' + c, 'year of ' + c]),
+                  ...(shape.numbers.length > 1 ? [choices.across] : []),
+                ],
+                description: 'Split when the question asks which one, or for each',
+              },
+            },
+            required: ['only', 'measure', 'how', 'split'],
+          },
+        },
+      },
+      doing: 'Working it out…',
+      show: (wanted) => askTable(rows, wanted).about,
+      async run(wanted) {
+        const { about, value, more } = askTable(rows, wanted)
+        return {
+          text:
+            'Exact result from ' +
+            sheet +
+            '. ' +
+            about +
+            ':\n' +
+            value +
+            (more ? '\n' + more : '') +
+            '\nAnswer with this result. Do not calculate anything again.',
+          shown: value,
         }
       },
     }

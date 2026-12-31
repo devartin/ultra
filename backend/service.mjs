@@ -32,6 +32,7 @@ import {
   voicesOf,
 } from './native.mjs'
 import { filesKey, fit } from './tasks.mjs'
+import { unlessStopped } from './signals.mjs'
 import { familyOf, partsOf } from './recipes.mjs'
 import { worthKeeping } from './intent.mjs'
 import { createMemory } from './memory.mjs'
@@ -656,10 +657,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       }
 
       if (!['chat', 'listen'].includes(mode) && !['system', 'speech'].includes(preset)) {
-        const stopped = new Promise((_, reject) =>
-          ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true }),
-        )
-        await Promise.race([Promise.all([releaseChat(), preset !== 'song' && freeVoice()]), stopped])
+        await unlessStopped(ctx.signal, Promise.all([releaseChat(), preset !== 'song' && freeVoice()]))
       }
       if (mode === 'chat') {
         const insights = []
@@ -740,17 +738,15 @@ export function createService(root, notify, { compute, memory: memorySize = tota
               links: found,
             } = await kit[name].run(given, { signal: ctx.signal, prompt, links })
             Object.assign(step, { state: 'done', output: shown, ...(found ? { links: found } : {}) })
-            return text
+            return { text }
           } catch (error) {
             ctx.signal.throwIfAborted()
             Object.assign(step, { state: 'failed', output: error.message })
-            return (
-              'That did not work: ' +
-              error.message +
-              ' Fix it and call ' +
-              name +
-              ' again, or answer without it.'
-            )
+            return {
+              failed: true,
+              text:
+                'That did not work: ' + error.message + ' Write simpler code and call ' + name + ' again.',
+            }
           } finally {
             tell('Thinking…')
           }

@@ -1,10 +1,24 @@
 import React, { useState } from 'react'
-import { ArrowUpRight, BookOpenText, Calculator, ChevronDown, Globe, Image as Picture } from 'lucide-react'
+import {
+  ArrowUpRight,
+  BookOpenText,
+  Calculator,
+  ChevronDown,
+  Globe,
+  Image as Picture,
+  Table2,
+} from 'lucide-react'
 import { bytes, packList, useApp } from './shared'
 import { Wave, reduced } from './motion'
 
 const kinds = {
   run_code: { Icon: Calculator, gel: '3d', doing: () => 'Working it out', done: () => 'Worked it out' },
+  ask_table: {
+    Icon: Table2,
+    gel: '3d',
+    doing: () => 'Reading the numbers',
+    done: (s) => s.input || 'Worked it out',
+  },
   look_up: {
     Icon: BookOpenText,
     gel: 'voice',
@@ -48,7 +62,8 @@ function Step({ step: s, still }) {
   const { Icon, gel, doing, done } = kinds[s.tool] || kinds.run_code
   const running = s.state === 'running'
   const links = s.links || []
-  const result = s.tool === 'run_code' && s.state === 'done' && brief(s.output)
+  const works = ['run_code', 'ask_table'].includes(s.tool)
+  const result = works && s.state === 'done' && brief(s.output)
   const head = (
     <>
       <i className="knot">
@@ -68,13 +83,13 @@ function Step({ step: s, still }) {
   )
   return (
     <li className={'step ' + s.state + (still ? ' still' : '')} data-gel={gel}>
-      {s.tool === 'run_code' && !running ? (
+      {works && !running && !(s.tool === 'ask_table' && result) ? (
         <details>
           <summary>
             {head}
             <ChevronDown className="turn" />
           </summary>
-          <pre className="selectable">{s.input}</pre>
+          {s.tool === 'run_code' && <pre className="selectable">{s.input}</pre>}
           {!result && s.output && <pre className="selectable answer">{s.output}</pre>}
         </details>
       ) : (
@@ -85,7 +100,7 @@ function Step({ step: s, still }) {
               {link.title} <ArrowUpRight />
             </button>
           ))}
-          {!running && !links.length && s.tool !== 'make_picture' && s.output && (
+          {!running && !links.length && !works && s.tool !== 'make_picture' && s.output && (
             <span className="sub">{s.output}</span>
           )}
         </div>

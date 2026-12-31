@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { readTable, tablesIn } from '../backend/tables.mjs'
+import { askTable, readTable, shapeOf, tablesIn } from '../backend/tables.mjs'
 import { asksPicture, firstTool, kitFor, linksIn, publicAddress, readPage } from '../backend/tools.mjs'
 import { bestChat, packKey, painting, starter } from '../backend/auto.mjs'
 import { packs, quickener } from '../backend/catalog.mjs'
 import { Queue } from '../backend/queue.mjs'
+import { unlessStopped } from '../backend/signals.mjs'
 import { borrow, neighbours, places } from '../backend/neighbours.mjs'
 
 const folder = async (t) => {
@@ -29,6 +30,56 @@ test('spreadsheets become rows with real numbers', () => {
   assert.equal(readTable('just a sentence, with a comma'), undefined)
   assert.deepEqual(Object.keys(tablesIn({ 'a.csv': 'x,y\n1,2', 'b.txt': 'x,y\n1,2' })), ['a.csv'])
 })
+test('untidy spreadsheets still make sense', () => {
+  assert.deepEqual(readTable('Report 2026,,\nshop,amount,\nBoots,3,\nTesco,4,'), [
+    { shop: 'Boots', amount: 3 },
+    { shop: 'Tesco', amount: 4 },
+  ])
+  assert.deepEqual(readTable('\ufeffname;amount\nA;1.234,50\nB;2,5'), [
+    { name: 'A', amount: 1234.5 },
+    { name: 'B', amount: 2.5 },
+  ])
+  assert.deepEqual(readTable('x,x\n1,2'), [{ x: 1, 'x 2': 2 }])
+  assert.deepEqual(readTable('a,b\n'), [])
+  assert.deepEqual(readTable('card,cost\n4111111111111111222,-$5\n1,(7.50)')[0], {
+    card: '4111111111111111222',
+    cost: -5,
+  })
+  assert.equal(readTable('card,cost\n1,(7.50)')[0].cost, -7.5)
+})
+test('questions about a table are answered from its own names', () => {
+  const rows = readTable('Category,January,February\nRent,900,900\nFood,210.5,250\nTravel,45,80')
+  const ask = (given) =>
+    askTable(rows, {
+      only: 'all rows',
+      measure: 'every number column',
+      how: 'total',
+      split: 'one answer',
+      ...given,
+    }).value
+  assert.equal(ask({ only: 'Food' }), '460.5')
+  assert.equal(ask({ split: 'each number column' }), 'February: 1230\nJanuary: 1155.5')
+  assert.equal(ask({ measure: 'February', how: 'average' }), '410')
+  assert.equal(ask({ split: 'Category' }).split('\n')[0], 'Rent: 1800')
+  assert.equal(ask({ how: 'count' }), '3')
+  const spending = readTable('date,shop,amount\n2026-01-05,Boots,3\n2026-01-20,Tesco,4\n2026-02-02,Boots,5')
+  const { values, dates, numbers } = shapeOf(spending)
+  assert.deepEqual(
+    [dates, numbers, [...values.keys()]],
+    [['date'], ['amount'], ['Boots', 'Tesco', 'January 2026', 'February 2026']],
+  )
+  const total = { measure: 'amount', how: 'total' }
+  assert.equal(askTable(spending, { ...total, only: 'January 2026', split: 'one answer' }).value, '7')
+  assert.equal(
+    askTable(spending, { ...total, only: 'all rows', split: 'month of date' }).value,
+    'January 2026: 7\nFebruary 2026: 5',
+  )
+})
+test('stopping works even when the signal came first', async () => {
+  const never = new Promise(() => {})
+  await assert.rejects(unlessStopped(AbortSignal.abort(new Error('stop')), never), /stop/)
+  assert.equal(await unlessStopped(undefined, Promise.resolve(3)), 3)
+})
 test('the right tool comes first', () => {
   const kit = kitFor({ compute: () => {}, web: true, links: ['https://a.org/x'], paint: () => {} })
   assert.deepEqual(Object.keys(kit), ['run_code', 'look_up', 'read_page', 'make_picture'])
@@ -45,7 +96,10 @@ test('the right tool comes first', () => {
   }
   for (const [prompt, tool] of Object.entries(cases)) assert.equal(firstTool(prompt, kit), tool, prompt)
   const files = { 'spending.csv': 'shop,amount\nBoots,3' }
-  assert.equal(firstTool('What is the total for Boots?', kit, files), 'run_code')
+  assert.equal(
+    firstTool('What is the total for Boots?', kitFor({ compute: () => {}, files }), files),
+    'ask_table',
+  )
   assert.equal(firstTool('Who is mentioned in this file?', kit, files), undefined)
   assert.ok(!kitFor({ compute: () => {} }).look_up, 'nothing online is offered unless it is switched on')
 })
@@ -71,12 +125,12 @@ test('code results are handed back plainly, with the data already loaded', async
     code === 'bad' ? { error: 'Error: no' } : { value: '42' }
   )
   const kit = kitFor({ compute, files: { 'a.csv': 'x,y\n1,2' } })
-  assert.match(kit.run_code.spec.function.description, /tables\["a\.csv"\] is a list of 1 rows/)
+  assert.match(kit.run_code.spec.function.description, /rows holds the 1 rows of a\.csv/)
   const { text, shown } = await kit.run_code.run({ code: '6*7' }, {})
   assert.match(text, /exact final result is: 42/)
   assert.equal(shown, '42')
   assert.deepEqual(given.tables['a.csv'], [{ x: 1, y: 2 }])
-  await assert.rejects(kit.run_code.run({ code: 'bad' }, {}), /Error: no Use this instead: tables/)
+  await assert.rejects(kit.run_code.run({ code: 'bad' }, {}), /Error: no rows holds the 1 rows/)
 })
 test('web pages are limited to links the person typed, and never to private addresses', async () => {
   assert.deepEqual(linksIn('see (https://a.org/x?y=1) and http://b.org.'), [
