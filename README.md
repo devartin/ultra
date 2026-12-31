@@ -93,7 +93,7 @@ Ask a question, then say "draw it". The box changes colour to show what you will
 </tr>
 <tr>
 <td width="50%">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/image-dark.webp"><img src="docs/media/image.webp" alt="The image studio showing a finished lighthouse photo, earlier results and the prompt bar"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/image-dark.webp"><img src="docs/media/image.webp" alt="The image studio showing a finished lighthouse photo, a row of looks to choose from, and the prompt bar"></picture>
 </td>
 <td width="50%" valign="top">
 
@@ -117,7 +117,7 @@ Search Hugging Face by task. Ultra shows how much memory each model needs, hides
 </tr>
 <tr>
 <td width="50%">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/tools-dark.webp"><img src="docs/media/tools.webp" alt="The toolbox: compare models, remove a background, use in other apps, ask your documents"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/tools-dark.webp"><img src="docs/media/tools.webp" alt="Tools: twelve things to try, such as add up a spreadsheet, remove a background or turn a photo into 3D"></picture>
 </td>
 <td width="50%" valign="top">
 

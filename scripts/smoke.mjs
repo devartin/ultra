@@ -188,9 +188,14 @@ await step('chat', async () => {
   await page.getByLabel('Regenerate answer').waitFor({ timeout: 120000 })
   await page.waitForTimeout(900)
   await page.getByLabel('Copy answer').last().click()
-  await page.waitForTimeout(300)
-  if (!/paris/i.test(await app.evaluate(({ clipboard }) => clipboard.readText())))
-    throw new Error('Copy did not work')
+  const flat = (text) => text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const shown = flat(await page.locator('.prose').last().innerText())
+  let copied = ''
+  for (let i = 0; i < 20 && copied !== shown; i++) {
+    await page.waitForTimeout(150)
+    copied = flat(await app.evaluate(({ clipboard }) => clipboard.readText()))
+  }
+  if (!shown || copied !== shown) throw new Error('Copied "' + copied + '" instead of "' + shown + '"')
   const { speed } = (await jobs())[0]
   return (
     JSON.stringify(await page.locator('.prose').last().innerText()) + ' at ' + Math.round(speed) + ' tokens/s'
