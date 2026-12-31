@@ -1,6 +1,6 @@
 # Building Ultra
 
-You need Node.js 22.12 or later and npm. macOS builds need macOS 26 on Apple Silicon and Apple's Command Line Tools. The dark version of the icon also needs Xcode; without it, the app keeps the light icon. The speech engine also needs CMake, Git and a C++ compiler.
+You need Node.js 22.12 or later and npm. macOS builds need Apple Silicon and Apple's Command Line Tools. The dark version of the icon also needs Xcode; without it, the app keeps the light icon. The speech engine also needs CMake, Git and a C++ compiler.
 
 ## Run from source
 
@@ -16,6 +16,12 @@ To include ZONOS3-Mini speech, build its command line tool once. Without it, eve
 
 ```sh
 node backend/zonos/build.mjs
+```
+
+The Mac version of stable-diffusion.cpp that its authors publish needs macOS 26. To build one that also runs on macOS 14 and 15, run this once after `npm run vendor`:
+
+```sh
+node scripts/sd.mjs
 ```
 
 ## Test
@@ -44,6 +50,6 @@ npm run dist
 | Windows | An installer and a portable ZIP     |
 | Linux   | A `.deb` and an AppImage            |
 
-Each system builds its own installer. [The build workflow](../.github/workflows/build.yml) does this for Windows and Linux, installs the result, and runs the full smoke test against it.
+Each system builds its own installer. [The build workflow](../.github/workflows/build.yml) does this for all three, installs the result with the same one-line command people use, checks that Ultra opens, and runs the full smoke test. It repeats that on macOS 14 and 15.
 
 The Mac app has an ad hoc signature, and the Windows installer is unsigned. Public distribution without a warning needs paid certificates from Apple and a Windows certificate authority.

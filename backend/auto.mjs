@@ -1,4 +1,4 @@
-import { eyes, isChat, isImage, key, packs, senses } from './catalog.mjs'
+import { eyes, isChat, isImage, key, packs, partsOfSplit, senses } from './catalog.mjs'
 import { familyOf, makers, sizesFor } from './recipes.mjs'
 import { fit } from './tasks.mjs'
 
@@ -28,7 +28,8 @@ export function bestChat(library, memory, need, preferred) {
   const chosen = preferred && library.find((f) => key(f) === preferred && isChat(f))
   if (chosen && suits(library, chosen, need)) return key(chosen)
   const weigh = (f) => {
-    const size = f.size + (eyes(library, key(f))?.size || 0)
+    const size =
+      partsOfSplit(library, f).reduce((n, part) => n + part.size, 0) + (eyes(library, key(f))?.size || 0)
     const level = rank[fit(size, memory)] ?? 0
     return { file: f, level, size: level ? size : -size }
   }

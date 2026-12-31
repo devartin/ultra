@@ -25,7 +25,7 @@ export default function Neighbours() {
   return (
     <div className="neighbours">
       {apps.map(([app, files]) => {
-        const models = files.filter((f) => !f.projector)
+        const models = files.filter((f) => !f.helper)
         return (
           <div className="neighbour" key={app} data-gel="chat">
             <div className="flex1">

@@ -3,10 +3,22 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { askTable, readTable, shapeOf, tablesIn } from '../backend/tables.mjs'
-import { asksPicture, firstTool, kitFor, linksIn, publicAddress, readPage } from '../backend/tools.mjs'
+import { createServer } from 'node:http'
+import { askTable, gathered, readTable, shapeOf, tablesIn } from '../backend/tables.mjs'
+import {
+  asksPicture,
+  daysApart,
+  endsOf,
+  firstTool,
+  kitFor,
+  languageOf,
+  linksIn,
+  publicAddress,
+  readPage,
+  visit,
+} from '../backend/tools.mjs'
 import { bestChat, packKey, painting, starter } from '../backend/auto.mjs'
-import { packs, quickener } from '../backend/catalog.mjs'
+import { isChat, isImage, packs, partsOfSplit, quickener } from '../backend/catalog.mjs'
 import { Queue } from '../backend/queue.mjs'
 import { unlessStopped } from '../backend/signals.mjs'
 import { borrow, neighbours, places } from '../backend/neighbours.mjs'
@@ -85,7 +97,6 @@ test('the right tool comes first', () => {
   assert.deepEqual(Object.keys(kit), ['run_code', 'look_up', 'read_page', 'make_picture'])
   const cases = {
     'What is 17% of 2340?': 'run_code',
-    'How many days until 25 December 2027?': 'run_code',
     'Who designed the Sydney Opera House?': 'look_up',
     'When did the Berlin Wall fall?': 'look_up',
     'Summarise https://a.org/x for me': 'read_page',
@@ -135,7 +146,7 @@ test('code results are handed back plainly, with the data already loaded', async
 test('web pages are limited to links the person typed, and never to private addresses', async () => {
   assert.deepEqual(linksIn('see (https://a.org/x?y=1) and http://b.org.'), [
     'https://a.org/x?y=1',
-    'http://b.org.',
+    'http://b.org',
   ])
   await assert.rejects(
     readPage({ url: 'https://evil.org' }, { links: ['https://a.org'], prompt: '' }),
@@ -155,7 +166,7 @@ test('web pages are limited to links the person typed, and never to private addr
     await assert.rejects(publicAddress(link), /own network|could not be found/, link)
   await assert.rejects(publicAddress('file:///etc/passwd'), /ordinary web pages/)
   await assert.rejects(publicAddress('http://example.org:8080/'), /ordinary web pages/)
-  assert.equal((await publicAddress('http://1.1.1.1/')).hostname, '1.1.1.1')
+  assert.equal((await publicAddress('http://1.1.1.1/')).url.hostname, '1.1.1.1')
 })
 test('a model is chosen by what the message needs and what the computer can run', () => {
   const small = { repo: 'a/small', path: 'small-Q4_K_M.gguf', size: 1e9 }
@@ -277,4 +288,222 @@ test('models from other apps are found and shared without using more space', asy
   await rm(mine)
   assert.equal((await readFile(join(home, '.ollama/models/blobs', blob))).toString('latin1', 0, 4), 'GGUF')
   assert.deepEqual(await neighbours([{ size: 3e7 }, { size: 3.1e7 }, { size: 3.2e7 }], places(home, {})), [])
+})
+
+test('everyday sentences do not start the wrong tool', () => {
+  const kit = kitFor({ compute: () => {}, web: true, links: [] })
+  const none = [
+    'Name three films from 1994-1996',
+    'Rewrite my CV: 2019-2021 Barista, 2021-2024 Manager',
+    'Write a slogan for a 50% off sale',
+    'Explain the 80-20 rule',
+    'What is a good name for a cat?',
+    'What about the second one?',
+    'Can you make it shorter?',
+    'Please write a poem about 3 + 4 friends',
+    'Is it going to rain tomorrow?',
+    'What should I cook tonight with 2 eggs?',
+    'Translate "good morning" into French',
+  ]
+  for (const words of none) assert.equal(firstTool(words, kit), undefined, words)
+  const sums = [
+    'What is 12 x 14?',
+    '17 * 23.4 + 9',
+    'What is 17% of 2340?',
+    'What is 15% off 80?',
+    'If I save £200 a month for 5 years at 4% interest, how much will I have?',
+    'I bought 3 shirts at $19.99 and 2 hats at $12, how much in total?',
+    'Square root of 144',
+    'Please calculate 144 / 12',
+  ]
+  for (const words of sums) assert.equal(firstTool(words, kit), 'run_code', words)
+  const facts = [
+    'Who was Marie Curie?',
+    'When did the Sydney Opera House open?',
+    'How tall is Mount Everest?',
+    'How many people lived in Rome between 1900 and 1950?',
+  ]
+  for (const words of facts) assert.equal(firstTool(words, kit), 'look_up', words)
+})
+test('questions about a spreadsheet are recognised, and thanks are not', () => {
+  const files = { 'spending.csv': 'shop,amount\nBoots,3\nTesco,4' }
+  const kit = kitFor({ compute: () => {}, files })
+  for (const words of [
+    'Add up the amount column',
+    'What was the largest payment?',
+    'What did I spend per shop?',
+    'Which shop cost the most?',
+    'Count the rows',
+  ])
+    assert.equal(firstTool(words, kit, files), 'ask_table', words)
+  for (const words of [
+    'Thanks, that was most helpful!',
+    'Write a message about my account',
+    'Explain what this file is for',
+  ])
+    assert.equal(firstTool(words, kit, files), undefined, words)
+})
+test('pictures are only started when someone asks for one', () => {
+  for (const words of [
+    'Write a story about a fox and draw it',
+    'Write a story about a fox. Add a picture.',
+    'Tell me a tale about a dragon, then paint it',
+    'Write a poem about rain with an illustration',
+    'Describe a castle and make a picture of it',
+    'Write a haiku about snow and show me a small drawing',
+  ])
+    assert.ok(asksPicture(words), words)
+  for (const words of [
+    'Compare both plans and draw a conclusion',
+    'How do I log in and draw money from my account?',
+    'Write HTML with an image and a button',
+    'Tell me how to sand the table and paint it',
+    'Write about the salary he draws and the image he has',
+    'Describe the market and draw a parallel with 2008',
+    'Write a story with a happy ending',
+    'Explain the results and draw attention to the risks',
+  ])
+    assert.ok(!asksPicture(words), words)
+})
+test('days are counted from the dates alone', () => {
+  const now = new Date(2026, 11, 31, 23, 30)
+  assert.equal(daysApart({ from: 'today', to: '2027-12-25' }, now).value, '359 days')
+  assert.equal(daysApart({ from: '2026-12-31', to: '2027-12-25' }, now).more, '51 weeks and 2 days')
+  assert.equal(daysApart({ from: '2024-02-28', to: '2024-03-01' }, now).value, '2 days')
+  assert.throws(() => daysApart({ from: '2026-02-30', to: 'today' }, now), /Write both dates/)
+  const ends = (prompt, given) => Object.values(endsOf(prompt, given, now)).join(' ')
+  assert.equal(
+    ends('How many days until 25 December 2027?', { from: '2026-12-25', to: '2027-12-25' }),
+    'today 2027-12-25',
+  )
+  assert.equal(
+    ends('How many days since 14 July 2026?', { from: '2026-07-14', to: '2026-12-01' }),
+    '2026-07-14 today',
+  )
+  assert.equal(ends('How long until Christmas?', {}), 'today 2027-12-25')
+  assert.equal(
+    ends('How many weeks between 3 March and 9 June 2026?', { from: '2026-03-03', to: '2026-06-09' }),
+    '2026-03-03 2026-06-09',
+  )
+  for (const prompt of [
+    'How many days until 25 December 2027?',
+    'How long until Christmas?',
+    'How many weeks between 3 March and 9 June 2026?',
+  ])
+    assert.equal(firstTool(prompt, kitFor({ compute: () => {}, prompt })), 'count_days', prompt)
+  for (const prompt of [
+    'How long does it take to boil an egg?',
+    'How many days should I stay in Rome?',
+    'What happened on 3 March 1950?',
+  ])
+    assert.ok(!kitFor({ compute: () => {}, prompt }).count_days, prompt)
+})
+test('links are read the way people type them', () => {
+  assert.deepEqual(linksIn('Read https://en.wikipedia.org/wiki/Mercury_(planet), then https://a.org/Tea.'), [
+    'https://en.wikipedia.org/wiki/Mercury_(planet)',
+    'https://a.org/Tea',
+  ])
+  const many = [1, 2, 3, 4, 5].map((n) => 'https://a.org/' + n)
+  assert.deepEqual(linksIn(many.join(' ')), many.slice(1))
+})
+test('a page is fetched from the address that was checked', async () => {
+  const server = createServer((request, response) => response.end('hello ' + request.headers.host))
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  try {
+    const url = new URL('http://nowhere.invalid:' + server.address().port + '/')
+    const response = await visit({ url, addresses: [{ address: '127.0.0.1', family: 4 }] })
+    assert.equal(response.statusCode, 200)
+    response.destroy()
+    const nearby = async () => [{ address: '192.168.1.1', family: 4 }]
+    await assert.rejects(
+      readPage({ url: 'http://a.org' }, { links: ['http://a.org'], prompt: '', find: nearby }),
+      /own network/,
+    )
+  } finally {
+    server.close()
+  }
+})
+test('Wikipedia is searched in the language of the question', () => {
+  assert.equal(languageOf('What is the β-amyloid hypothesis? β-amyloid'), 'en')
+  assert.equal(languageOf('東京タワーの高さは？ 東京タワー'), 'ja')
+  assert.equal(languageOf('长城有多长'), 'zh')
+  assert.equal(languageOf('Кто такой Гагарин?'), 'ru')
+})
+test('bank and European spreadsheets are read correctly', () => {
+  const tab = readTable('name\tamount\nA\t1,234\nB\t56')
+  assert.deepEqual(
+    tab.map((r) => r.amount),
+    [1234, 56],
+  )
+  const german = readTable('Name;Betrag\nA;1.250\nB;2.000')
+  assert.deepEqual(
+    german.map((r) => r.Betrag),
+    [1250, 2000],
+  )
+  const mixed = readTable('name,price\nA,"12,50"\nB,"3,75"')
+  assert.deepEqual(
+    mixed.map((r) => r.price),
+    [12.5, 3.75],
+  )
+  const titled = readTable('"Sales report, January 2026"\nshop,amount\nBoots,3\nTesco,4')
+  assert.deepEqual(titled[0], { shop: 'Boots', amount: 3 })
+  const loose = readTable('Sales report, January 2026\nshop,amount\nBoots,3\nTesco,4')
+  assert.deepEqual(loose[0], { shop: 'Boots', amount: 3 })
+  const gaps = readTable('a,x\nq,12.5\nr,\ns,3.2')
+  assert.equal(
+    gaps.reduce((n, r) => n + r.x, 0),
+    15.7,
+  )
+  assert.deepEqual(readTable('id,zip\n123456789012345678,02139\n2,10001')[0], {
+    id: '123456789012345678',
+    zip: '02139',
+  })
+  assert.deepEqual(readTable('name,score\nAnn,absent\nBob,3\nCat,5')[0], { name: 'Ann', score: 'absent' })
+  assert.deepEqual(readTable('Shop,2025,2026\nBoots,3,4')[0], { Shop: 'Boots', 2025: 3, 2026: 4 })
+})
+test('files with the same columns are added up together', () => {
+  const files = { 'a.csv': 'shop,amount\nBoots,150', 'a (2).csv': 'shop,amount\nBoots,10' }
+  const [name, rows] = gathered(tablesIn(files))
+  assert.equal(name, 'all 2 files')
+  assert.equal(
+    askTable(rows, { only: 'all rows', measure: 'amount', how: 'total', split: 'one answer' }).value,
+    '160',
+  )
+})
+test('code that gives no result is tried again', async () => {
+  const kit = kitFor({ compute: async () => ({ value: '' }) })
+  await assert.rejects(kit.run_code.run({ code: 'const a = 1' }, {}), /gave no result/)
+})
+test('files that cannot chat or draw are never chosen', () => {
+  const big = (path, size = 5e9) => ({ repo: 'some/models', path, size })
+  for (const path of [
+    'qwen3-embedding-8b-q4.gguf',
+    'Qwen3-Reranker-4B-Q4.gguf',
+    'OuteTTS-1.0-1B-Q4.gguf',
+    'orpheus-3b-0.1-ft-q4.gguf',
+    'bge-m3-Q8.gguf',
+  ])
+    assert.ok(!isChat(big(path)), path)
+  assert.ok(isChat(big('Qwen3-4B-Q4_K_M.gguf')))
+  for (const file of [
+    big('control_v11p_sd15_canny.safetensors', 1.4e9),
+    big('easynegative.safetensors', 24e3),
+    big('diffusers-controlnet-xl.safetensors'),
+  ])
+    assert.ok(!isImage(file), file.path)
+  assert.ok(isImage(big('dreamshaper_8.safetensors', 2.1e9)))
+  const parts = [1, 2, 3].map((n) => big('Large-Q4-0000' + n + '-of-00003.gguf', 8e9))
+  assert.equal(partsOfSplit(parts, parts[0]).length, 3)
+})
+test('clearing a finished download does not fail what waited for it', async (t) => {
+  const queue = new Queue(await folder(t))
+  let release
+  queue.add({ mode: 'chat', title: 'busy' }, () => new Promise((done) => (release = done)))
+  const carrier = queue.add({ mode: 'setup', lane: 'download', title: 'model' }, async () => ({}))
+  const id = queue.add({ mode: 'chat', title: 'waiting', waits: carrier }, async () => ({ text: 'hi' }))
+  await new Promise((done) => setTimeout(done, 40))
+  await queue.remove(carrier)
+  release({})
+  await new Promise((done) => setTimeout(done, 40))
+  assert.equal(queue.jobs.find((j) => j.id === id).status, 'done')
 })

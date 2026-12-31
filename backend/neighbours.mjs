@@ -3,7 +3,7 @@ import { copyFile, link, mkdir, open, readFile, readdir, realpath, stat } from '
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { ggufFacts, sensesOf, supports } from './arch.mjs'
-import { isChat } from './catalog.mjs'
+import { isChat, partsOfSplit } from './catalog.mjs'
 
 const fine = /^\w[\w.-]*$/
 const tidy = (name) =>
@@ -115,7 +115,9 @@ export async function neighbours(library, from = places()) {
   const all = (await Promise.all(from.map((look) => look().catch(() => [])))).flat()
   const sizes = new Set(library.map((f) => f.size)),
     seen = new Set()
-  const usable = []
+  const usable = [],
+    parts = []
+
   for (const file of all) {
     const info = await stat(file.from).catch(() => null)
     if (!info?.isFile() || info.size < 2e7 || seen.has(file.from)) continue
@@ -126,11 +128,22 @@ export async function neighbours(library, from = places()) {
     const projector = !!sensesOf(facts)
     if (projector && !/mmproj/i.test(file.path)) file.path = file.path.replace(/([^/]+)$/, 'mmproj-$1')
     const arch = facts['general.architecture'] || ''
+    const later = /-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(file.path)
+    if (later) {
+      parts.push({ ...file, size: info.size, helper: true })
+      continue
+    }
+
     if (!projector && (!isChat({ ...file, size: info.size }) || supports(arch) === false)) continue
-    usable.push({ ...file, size: info.size, projector })
+    usable.push({ ...file, size: info.size, helper: projector })
   }
-  const models = usable.filter((f) => !f.projector)
-  return [...models, ...usable.filter((f) => f.projector && models.some((m) => m.repo === f.repo))]
+  const whole = (f) => {
+    const total = Number(/-00001-of-(\d{5})\.gguf$/i.exec(f.path)?.[1] || 1)
+    return partsOfSplit([f, ...parts.filter((p) => p.app === f.app)], f).length === total
+  }
+  const models = usable.filter((f) => !f.helper && whole(f))
+  const rest = parts.filter((p) => models.some((m) => m.app === p.app && partsOfSplit([m, p], m).includes(p)))
+  return [...models, ...rest, ...usable.filter((f) => f.helper && models.some((m) => m.repo === f.repo))]
 }
 export async function borrow(root, files) {
   for (const file of files) {

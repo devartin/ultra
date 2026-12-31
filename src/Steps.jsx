@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   BookOpenText,
   Calculator,
+  CalendarDays,
   ChevronDown,
   Globe,
   Image as Picture,
@@ -18,6 +19,12 @@ const kinds = {
     gel: '3d',
     doing: () => 'Reading the numbers',
     done: (s) => s.input || 'Worked it out',
+  },
+  count_days: {
+    Icon: CalendarDays,
+    gel: '3d',
+    doing: () => 'Counting the days',
+    done: (s) => s.input || 'Counted the days',
   },
   look_up: {
     Icon: BookOpenText,
@@ -63,7 +70,7 @@ function Step({ step: s, still, live }) {
   const running = live && s.state === 'running'
   const cut = !live && s.state === 'running'
   const links = s.links || []
-  const works = ['run_code', 'ask_table'].includes(s.tool)
+  const works = ['run_code', 'ask_table', 'count_days'].includes(s.tool)
   const result = works && s.state === 'done' && brief(s.output)
   const head = (
     <>
@@ -86,7 +93,7 @@ function Step({ step: s, still, live }) {
   )
   return (
     <li className={'step ' + (cut ? 'failed' : s.state) + (still ? ' still' : '')} data-gel={gel}>
-      {works && !running && !(s.tool === 'ask_table' && result) ? (
+      {works && !running && !(s.tool !== 'run_code' && result) ? (
         <details>
           <summary>
             {head}
@@ -98,11 +105,15 @@ function Step({ step: s, still, live }) {
       ) : (
         <div className="line">
           {head}
-          {links.map((link) => (
-            <button key={link.url} className="page" onClick={() => request('read', { url: link.url })}>
-              <span className="ellipsis">{link.title}</span> <ArrowUpRight />
-            </button>
-          ))}
+          {links.length > 0 && (
+            <span className="links">
+              {links.map((link) => (
+                <button key={link.url} className="page" onClick={() => request('read', { url: link.url })}>
+                  <span className="ellipsis">{link.title}</span> <ArrowUpRight />
+                </button>
+              ))}
+            </span>
+          )}
           {!running && !links.length && !works && s.tool !== 'make_picture' && s.output && (
             <span className="sub">{s.output}</span>
           )}

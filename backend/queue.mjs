@@ -147,6 +147,7 @@ export class Queue {
       const result = await task({ outputDir, signal, onProgress })
       signal.throwIfAborted()
       Object.assign(job, result, { status: 'done', message: 'Complete', progress: 1 })
+      for (const j of this.jobs) if (j.waits === job.id) delete j.waits
     } catch (e) {
       Object.assign(job, {
         status: signal.aborted ? 'cancelled' : 'failed',

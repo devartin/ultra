@@ -21,15 +21,60 @@ No account, no subscription, and nothing you type leaves your machine.
 
 ## Download
 
-|                                           | Get it                                                                                          | Opening it the first time                                                                                                              |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **macOS** 26 or later, Apple Silicon      | [**Mac download**](https://github.com/devartin/ultra/releases/latest) (`.dmg`)                  | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| **Windows** 10 or 11, 64-bit              | [**Windows download**](https://github.com/devartin/ultra/releases/latest) (`.exe`)              | If SmartScreen appears, choose **More info**, then **Run anyway**.                                                                     |
-| **Linux** Ubuntu 24.04 or similar, 64-bit | [**Linux download**](https://github.com/devartin/ultra/releases/latest) (`.deb` or `.AppImage`) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you.                                                                |
+<div align="center">
 
-The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and all of them are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
+[<img src="docs/media/get-mac.webp" width="232" alt="Download for Mac">](https://github.com/devartin/ultra/releases/latest/download/Ultra-mac.dmg)&nbsp;
+[<img src="docs/media/get-windows.webp" width="232" alt="Download for Windows">](https://github.com/devartin/ultra/releases/latest/download/Ultra-windows.exe)&nbsp;
+[<img src="docs/media/get-linux.webp" width="232" alt="Download for Linux">](https://github.com/devartin/ultra/releases/latest/download/Ultra-linux.deb)
 
-There is nothing to set up. Type a question or drop in a file, and Ultra downloads what it needs the first time, then carries on with what you asked. After that, everything works offline.
+macOS 14 or later with Apple silicon &nbsp;&nbsp; Windows 10 or 11, 64-bit &nbsp;&nbsp; Ubuntu 24.04 or similar, 64-bit
+
+</div>
+
+### Or install with one line
+
+This downloads Ultra, checks that it arrived intact, installs it and opens it. Nothing gets in the way, because your system only questions apps that come through a browser.
+
+**Mac and Linux:** paste this into Terminal.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/devartin/ultra/main/install.sh | sh
+```
+
+**Windows:** paste this into PowerShell.
+
+```powershell
+irm https://raw.githubusercontent.com/devartin/ultra/main/install.ps1 | iex
+```
+
+You can read [install.sh](install.sh) and [install.ps1](install.ps1) first. Run the same line again to update.
+
+### Then just ask
+
+Type a question or drop in a file. Ultra downloads what it needs the first time, then carries on with what you asked. After that, everything works offline.
+
+<details>
+<summary><b>My computer says it can't check the app</b></summary>
+<br>
+
+Ultra is free and is not signed with a paid developer certificate, so your system asks the first time you open a copy from a browser.
+
+- **Mac:** open Ultra once and close the message. Then go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
+- **Windows:** choose **More info**, then **Run anyway**.
+
+Every release lists SHA-256 checksums, and all of them are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
+
+</details>
+
+<details>
+<summary><b>Other files</b></summary>
+<br>
+
+- [Windows without installing](https://github.com/devartin/ultra/releases/latest/download/Ultra-windows-portable.zip) (`.zip`)
+- [Linux AppImage](https://github.com/devartin/ultra/releases/latest/download/Ultra-linux.AppImage), for systems that don't use `.deb`. The one-line install picks the right one for you.
+- [Checksums](https://github.com/devartin/ultra/releases/latest/download/SHA256SUMS.txt)
+
+</details>
 
 ## What it does
 

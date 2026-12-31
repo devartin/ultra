@@ -244,6 +244,11 @@ export function createService(root, notify, { compute, memory: memorySize = tota
       return applySpeeds()
     })
     .catch(() => {})
+  const noted = async (model, result) => {
+    speeds = { ...speeds, [model]: result }
+    await writeFile(speedsFile, JSON.stringify(speeds), { mode: 0o600 })
+    await applySpeeds()
+  }
   let trial
   async function tune(now) {
     if (trial || queue.closed || sharing() || queue.jobs.some(active)) return
@@ -254,12 +259,13 @@ export function createService(root, notify, { compute, memory: memorySize = tota
     trial = new AbortController()
     try {
       const { plain, boosted } = await timeTrial(next, quickener(library, next), trial.signal)
-      if (!(plain > 0)) return
-      speeds = { ...speeds, [key(next)]: { plain, boosted } }
-      await writeFile(speedsFile, JSON.stringify(speeds), { mode: 0o600 })
-      await applySpeeds()
+
+      await noted(key(next), { plain, boosted })
     } catch (error) {
-      if (!trial.signal.aborted) console.error('The speed test stopped: ' + error.message)
+      if (!trial.signal.aborted) {
+        console.error('The speed test stopped: ' + error.message)
+        await noted(key(next), { plain: 0, boosted: 0 })
+      }
     } finally {
       trial = undefined
     }
@@ -733,6 +739,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
         const useful = opts.tools !== false && !opts.inspectTokens && !d.compare && file?.size > 9e8
         const offer = useful
           ? kitFor({
+              prompt,
               compute,
               web: settings.web === true || opts.web === true,
               links: linksIn(
@@ -758,9 +765,15 @@ export function createService(root, notify, { compute, memory: memorySize = tota
             const {
               text,
               shown,
+              title: named,
               links: found,
             } = await kit[name].run(given, { signal: ctx.signal, prompt, links })
-            Object.assign(step, { state: 'done', output: shown, ...(found ? { links: found } : {}) })
+            Object.assign(step, {
+              state: 'done',
+              output: shown,
+              ...(named ? { input: named } : {}),
+              ...(found ? { links: found } : {}),
+            })
             return { text }
           } catch (error) {
             ctx.signal.throwIfAborted()
@@ -947,12 +960,12 @@ export function createService(root, notify, { compute, memory: memorySize = tota
     addDocument: (file) => documents.add(file),
     addFact: ({ text }) => memory.add(text),
     async neighbours() {
-      return (await neighbours(await hub.list())).map(({ app, repo, path, size, projector }) => ({
+      return (await neighbours(await hub.list())).map(({ app, repo, path, size, helper }) => ({
         app,
         repo,
         path,
         size,
-        projector,
+        helper,
       }))
     },
     async borrow({ app }) {
@@ -997,6 +1010,8 @@ export function createService(root, notify, { compute, memory: memorySize = tota
     removeFact: ({ id }) => memory.remove(id),
     async prepare({ model }) {
       if (busy()) return false
+      trial?.abort()
+
       const file = await chatFile(model)
       if (file) await prepare(file).catch(() => {})
       return !!file
@@ -1007,6 +1022,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
         .slice(0, 1200)
       if (!text) throw new Error('Write a few words first.')
       if (busy()) throw new Error('Wait for the current job to finish first.')
+      trial?.abort()
       const file = await chatFile(model)
       if (!file) throw new Error('Download a chat model first. It writes the details for you.')
       const { prompt: better } = await complete({

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { extname, join, parse } from 'node:path'
 import { promisify } from 'node:util'
 import { mac } from './platform.mjs'
 import { readPages, readText } from './readers.mjs'
@@ -160,7 +160,8 @@ export function createDocuments(root, native = mac) {
           'No text found. If this is a scan, it needs text recognition before Ultra can read it.',
         )
       const info = { id, name: String(name).slice(0, 200), pages: ext === '.pdf' ? pages.length : 0 }
-      const text = pages.join('\n\n').slice(0, 4e6)
+      const whole = pages.join('\n\n')
+      const text = /^\.[ct]sv$/.test(ext) ? whole : whole.slice(0, 4e6)
       await writeFile(file(id), JSON.stringify({ ...info, chunks, text }), { mode: 0o600 })
       return info
     },
@@ -176,7 +177,10 @@ export function createDocuments(root, native = mac) {
       const all = {}
       for (const id of ids) {
         const { name, text, chunks } = await read(id)
-        all[name] = text ?? chunks.map((c) => c.text).join('\n')
+        const { ext: ending, name: stem } = parse(name)
+        let title = name
+        for (let n = 2; title in all; n++) title = stem + ' (' + n + ')' + ending
+        all[title] = text ?? chunks.map((c) => c.text).join('\n')
       }
       return all
     },

@@ -22,12 +22,11 @@
     Write-Host 'Installing'
     $result = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
     if ($result.ExitCode) { throw 'Ultra could not be installed.' }
-    $app = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-      Where-Object { $_.DisplayName -like 'Ultra*' -and $_.Publisher -like '*devartin*' } | Select-Object -First 1
-    $program = @(
-      $(if ($app.InstallLocation) { Join-Path $app.InstallLocation 'Ultra.exe' }),
-      (Join-Path $env:LOCALAPPDATA 'Programs\Ultra\Ultra.exe')
-    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    $entries = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+      Where-Object { $_.DisplayName -match '^Ultra( \d|$)' -and $_.DisplayIcon }
+    $places = @($entries | ForEach-Object { ($_.DisplayIcon -split ',')[0].Trim('"') }) +
+      @(Get-Item (Join-Path $env:LOCALAPPDATA 'Programs\*\Ultra.exe') -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    $program = $places | Where-Object { $_ -like '*\Ultra.exe' -and (Test-Path $_) } | Select-Object -First 1
     Write-Host ''
     if ($program) {
       if (-not (Get-Process Ultra -ErrorAction SilentlyContinue)) { Start-Process $program }

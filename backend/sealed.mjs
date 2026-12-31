@@ -17,7 +17,7 @@ const program = `(async (code, { files, tables }) => {
   const sum = (rows, column) => list(rows).reduce((n, row) => n + number(column === undefined ? row : row?.[column]), 0)
   const average = (rows, column) => (list(rows).length ? sum(rows, column) / list(rows).length : 0)
   const groupSum = (rows, by, column) => { const all = {}; for (const row of list(rows)) all[row[by]] = (all[row[by]] || 0) + number(row[column]); return all }
-  const worth = (row) => Object.values(row || {}).filter((v) => typeof v === 'number')
+    const worth = (row) => Object.values(row || {}).filter((v) => typeof v === 'number')
   const rowTotal = (row) => worth(row).reduce((a, b) => a + b, 0)
   const columnTotals = (rows) => { const all = {}; for (const row of list(rows)) for (const [name, v] of Object.entries(row)) if (typeof v === 'number') all[name] = (all[name] || 0) + v; return all }
   for (const table of Object.values(tables)) for (const name of ['rows', 'data']) Object.defineProperty(table, name, { value: table })

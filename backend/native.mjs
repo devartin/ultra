@@ -480,11 +480,22 @@ export async function chat({
       retry = undefined
       const offered = forced || (tools.length && round <= 6 ? tools : undefined)
       let res
+      const shorten = (most) => {
+        const results = extra.filter((m) => m.role === 'tool')
+        const total = () => extra.reduce((n, m) => n + bulk(m.content || '') + 200, 0)
+        while (total() > most) {
+          const longest = results.reduce((a, b) => (b.content.length > a.content.length ? b : a), results[0])
+          if (!longest || longest.content.length < 500) break
+          longest.content =
+            longest.content.slice(0, Math.floor(longest.content.length * 0.6)) + '\n… (shortened)'
+        }
+      }
       for (
         let room = roomFor(file, limit, system) - (offered ? 1800 : 0), attempt = 1;
         ;
         room /= 2, attempt++
       ) {
+        shorten(room * 0.6)
         const spent = extra.reduce((n, m) => n + bulk(m.content || '') + 200, 0)
         res = await post(origin + '/v1/chat/completions', {
           token,
@@ -508,7 +519,7 @@ export async function chat({
             ...(forced ? { tool_choice: { type: 'function', function: { name: must } } } : {}),
             ...(inspectTokens ? { logprobs: true, top_logprobs: 4 } : {}),
             temperature,
-            max_tokens: limit,
+            max_tokens: forced ? Math.max(limit, 1024) : limit,
             chat_template_kwargs: { enable_thinking: think },
           },
         })
@@ -541,24 +552,35 @@ export async function chat({
         reply.text = ''
       }
       if (!calls.length) break
+      for (const call of calls)
+        try {
+          call.given = JSON.parse(call.input || '{}') || {}
+        } catch {
+          call.given = {}
+          call.cut = true
+        }
       extra.push({
         role: 'assistant',
         content: reply.text,
         tool_calls: calls.map((call, i) => ({
           id: call.id || 'call-' + round + '-' + i,
           type: 'function',
-          function: { name: call.name, arguments: call.input || '{}' },
+          function: { name: call.name, arguments: JSON.stringify(call.given) },
         })),
       })
       for (const [i, call] of calls.entries()) {
-        let input = {}
-        try {
-          input = JSON.parse(call.input || '{}')
-        } catch {}
-        const { text: content, failed } = kit[call.name]
-          ? await onCall(call.name, input)
-          : { text: 'There is no tool called ' + call.name + '. Answer without it.' }
-        if (failed && call.name === 'run_code' && retried < 2) {
+        const { text: content, failed } = call.cut
+          ? {
+              failed: true,
+              text:
+                'That call was cut off before the end. Call ' +
+                call.name +
+                ' again with something much shorter.',
+            }
+          : kit[call.name]
+            ? await onCall(call.name, call.given)
+            : { text: 'There is no tool called ' + call.name + '. Answer without it.' }
+        if (failed && ['run_code', 'ask_table', 'count_days'].includes(call.name) && retried < 2) {
           retry = call.name
           retried++
         }

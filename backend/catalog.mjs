@@ -108,8 +108,10 @@ const helper =
   /mmproj|vision-encoder|vocab|dense[-_]?only|(?:^|\/)(?:mtp|dflash|dspark|eagle3|ple|imatrix)(?:[-_][^/]*)?\.gguf$|(?:[-_](?:dflash\d?|dspark|draft)|(?:^|[-_./])lora|[-_.]imatrix)\.gguf$|(?:^|[-_./])(?:dflash\d?|dspark|draft|cvec)(?=[-_./])/i
 const other =
   /umt5|t5-v1|kokoro|yue2|minimax[-_]?(?:music|h3)|[-_]tts|[-_]asr|voxcpm|chatterbox|z[-_]?image|flux[-_.]?[123](?!\d)|flux[-_.](?:schnell|dev|klein)|qwen[-_]?image|krea[-_.]?2|ernie[-_]image|ideogram|chroma[-_.]?(?:1|unlocked)|(?:moss|longcat)[-_]?image|ltx[-_.]?2|wan[-_.]?2[-_.]/i
+const vectors = /embed|rerank|colbert|minilm|(?:^|[-_./])(?:bge|gte|e5|nomic|outetts|orpheus)(?=[-_./])/i
 export const isChat = (f) =>
   f.chat !== false &&
+  !vectors.test(key(f)) &&
   /\.gguf$/i.test(f.path) &&
   !familyOf(f) &&
   !/ZONOS|triposr/i.test(f.repo) &&
@@ -119,10 +121,26 @@ export const isChat = (f) =>
   !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(f.path)
 export const isImage = (f) =>
   !f.style &&
+  !(f.size < 9e8) &&
+  !/control[-_]?(?:net|lora|v\d)|t2i[-_]?adapter|ip[-_]?adapter/i.test(f.path) &&
   /\.safetensors$/i.test(f.path) &&
   !/ZONOS|triposr|esrgan|faster-whisper|text_encoders|diffusion_models|\/vae\/|unet\/|lora|huggingface.*model-\d+|(?:^|\/)model(?:-\d+-of-\d+)?\.safetensors|hunyuan.?3d|svd|stable.video.diffusion/i.test(
     key(f),
   )
+
+const split = /-00001-of-(\d{5})\.gguf$/i
+export const partsOfSplit = (library, f) => {
+  if (!split.test(f.path)) return [f]
+  const start = f.path.replace(split, '-')
+  const ending = f.path.match(split)[1]
+  return library.filter(
+    (l) =>
+      l.repo === f.repo &&
+      l.path.startsWith(start) &&
+      /^\d{5}-of-/.test(l.path.slice(start.length)) &&
+      l.path.includes('-of-' + ending),
+  )
+}
 
 const stem = (path) =>
   path

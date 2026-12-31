@@ -30,6 +30,7 @@ const newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0
 app.setName('Ultra')
 const root = process.env.ULTRA_TEST_ROOT || join(app.getPath('appData'), 'Ultra')
 app.setPath('userData', root)
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost')
 protocol.registerSchemesAsPrivileged([
   { scheme: 'ultra-run', privileges: { standard: true, secure: true } },
   {

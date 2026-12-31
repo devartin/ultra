@@ -79,10 +79,12 @@ export function sensesOf(facts) {
 export async function isStyle(file) {
   const handle = await open(file, 'r')
   try {
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(300_000), 0, 300_000, 0)
-    if (bytesRead < 16) return false
-    const length = Number(buffer.readBigUInt64LE(0))
-    if (length < 2 || length > 1e8 || buffer[8] !== 0x7b) return false
+    const start = await handle.read(Buffer.alloc(16), 0, 16, 0)
+    if (start.bytesRead < 16) return false
+    const length = Number(start.buffer.readBigUInt64LE(0))
+    if (length < 2 || length > 1e8 || start.buffer[8] !== 0x7b) return false
+    const most = Math.min(length, 2e7) + 8
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(most), 0, most, 0)
     return /"[^"]*(?:lora_(?:down|up|a|b)\b|lora_(?:unet|te\d?|transformer)_|\.lora\.|\.hada_w|\.lokr_)[^"]*"\s*:\s*\{/i.test(
       buffer.toString('latin1', 8, Math.min(bytesRead, 8 + length)),
     )
