@@ -89,7 +89,7 @@ export function Setup({ id }) {
         <Status job={job} />
       ) : (
         <>
-          <p>Download the model once. You can use it offline after setup.</p>
+          <p>{p.description}. Download it once, then use it offline.</p>
           <button className="btn primary" onClick={() => download(p)}>
             <Download />
             Get {p.name}
@@ -1269,7 +1269,7 @@ function Create({ preset, prompt, type, setPreset }) {
     isVoice = page === 'voice'
   const external = custom || ['image', 'video', '3d', 'minimax', 'pan2', 'trellis'].includes(preset)
   const source = ['3d', 'trellis', 'mesh', 'video', 'cutout', 'enlarge'].includes(preset),
-    attach = source || zonos || custom || page === 'image' || ['pan2', 'wan22'].includes(preset)
+    attach = source || zonos || custom || page === 'image' || preset === 'pan2'
   const large = ['pan2', 'minimax'].includes(preset)
   const available = [
     ...makers(state.library).map((m) => key(m.file)),
@@ -1391,7 +1391,10 @@ function Create({ preset, prompt, type, setPreset }) {
     if (preset === 'sd') for (let n = 1; n < count; n++) await make(n)
   }
   async function make(n) {
-    const data = input ? await readInput(input, isVoice, speech) : null
+    const data =
+      input && (page !== 'video' || preset !== 'wan22' || family?.photo)
+        ? await readInput(input, isVoice, speech)
+        : null
     return request('generate', {
       mode: page,
       preset,
@@ -1534,7 +1537,7 @@ function Create({ preset, prompt, type, setPreset }) {
         </div>
       )}
       <div className={'composer slab ' + (source ? 'source' : '')} style={{ gridRow: 3 }}>
-        {(attach || clones) && !painting && (
+        {(attach || clones || family?.photo) && !painting && (
           <Upload
             audio={matches}
             input={input}

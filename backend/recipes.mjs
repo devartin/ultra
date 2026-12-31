@@ -207,6 +207,7 @@ export const families = [
   },
   {
     id: 'wan21photo',
+    photo: true,
     name: 'Wan 2.1 photo to video',
     mode: 'video',
     starts: true,
@@ -241,6 +242,7 @@ export const families = [
   },
   {
     id: 'wan22photo',
+    photo: true,
     name: 'Wan 2.2 14B photo to video',
     mode: 'video',
     starts: true,
@@ -259,6 +261,7 @@ export const families = [
   },
   {
     id: 'ltx25',
+    photo: true,
     name: 'LTX 2.5 with sound',
     mode: 'video',
     match: /ltx[-_. ]?2[-_. ]5.*distilled/i,
@@ -281,6 +284,7 @@ export const families = [
   },
   {
     id: 'ltx25dev',
+    photo: true,
     name: 'LTX 2.5 dev with sound',
     mode: 'video',
     match: /ltx[-_. ]?2[-_. ]5.*dev/i,
@@ -297,6 +301,7 @@ export const families = [
   },
   {
     id: 'ltx23',
+    photo: true,
     name: 'LTX 2.3 with sound',
     mode: 'video',
     match: /ltx[-_. ]?2[-_. ]3.*distilled/i,
@@ -324,6 +329,7 @@ export const families = [
   },
   {
     id: 'ltx23dev',
+    photo: true,
     name: 'LTX 2.3 dev with sound',
     mode: 'video',
     match: /ltx[-_. ]?2[-_. ]3.*dev/i,
@@ -345,6 +351,7 @@ export const families = [
   },
   {
     id: 'h3',
+    photo: true,
     name: 'MiniMax H3 with sound',
     mode: 'video',
     match: /minimax[-_. ]?h3[-_. ]?fl2va/i,
@@ -481,6 +488,7 @@ export const families = [
   },
   {
     id: 'wan22',
+    photo: true,
     name: 'Wan 2.2 5B',
     mode: 'video',
     match: /wan[-_. ]?2[-_. ]?2[-_. ]?ti2v[-_. ]?5b/i,
@@ -528,6 +536,7 @@ export function makers(library, mode = 'image') {
   return library
     .map((file) => ({ file, family: familyOf(file) }))
     .filter(({ file, family }) => family?.mode === mode && !lacking(library, family, file).length)
+    .sort((a, b) => (a.family.id === 'wan21') - (b.family.id === 'wan21'))
 }
 export function sizesFor(family, memory) {
   if (!family) return null

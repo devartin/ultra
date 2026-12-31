@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/icon.png" width="112" alt="">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/icon-dark.png"><img src="docs/media/icon.png" width="112" alt=""></picture>
 
 # Ultra
 
@@ -21,11 +21,11 @@ No account, no subscription, and nothing you type leaves your machine.
 
 ## Download
 
-| | Get it | Opening it the first time |
-| --- | --- | --- |
-| **macOS** 26 or later, Apple Silicon | [**Mac download**](https://github.com/devartin/ultra/releases/latest) (`.dmg`) | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| **Windows** 10 or 11, 64-bit | [**Windows download**](https://github.com/devartin/ultra/releases/latest) (`.exe`) | If SmartScreen appears, choose **More info**, then **Run anyway**. |
-| **Linux** Ubuntu 24.04 or similar, 64-bit | [**Linux download**](https://github.com/devartin/ultra/releases/latest) (`.deb` or `.AppImage`) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you. |
+|                                           | Get it                                                                                          | Opening it the first time                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **macOS** 26 or later, Apple Silicon      | [**Mac download**](https://github.com/devartin/ultra/releases/latest) (`.dmg`)                  | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| **Windows** 10 or 11, 64-bit              | [**Windows download**](https://github.com/devartin/ultra/releases/latest) (`.exe`)              | If SmartScreen appears, choose **More info**, then **Run anyway**.                                                                     |
+| **Linux** Ubuntu 24.04 or similar, 64-bit | [**Linux download**](https://github.com/devartin/ultra/releases/latest) (`.deb` or `.AppImage`) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you.                                                                |
 
 The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and the Windows and Linux files are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
 
@@ -63,7 +63,7 @@ See the real picture form as it is made. Then paint over any part to change it, 
 
 ### Find the right model
 
-Search Hugging Face by task. Ultra shows how much memory each chat model needs, hides the ones your computer can't run, and picks the best version for you.
+Search Hugging Face by task. Ultra shows how much memory each model needs, hides chat models your computer can't run, picks the best version, and fetches any helper files with it.
 
 </td>
 <td width="50%">
@@ -84,14 +84,25 @@ Compare up to four models side by side with their real speed. Share one with you
 </tr>
 </table>
 
-| Studio | Starts with | Download |
-| --- | --- | ---: |
-| **Chat** | [Qwen3 4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF), or [Qwen2.5 1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) with less than 16 GB of memory | 2.5 or 1.1 GB |
-| **Image** | [Stable Diffusion 1.5](https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive), plus most single-file SD and SDXL checkpoints | 2.1 GB |
-| **Video** | [Wan 2.1 1.3B](https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged) | 6.8 GB |
-| **3D** | [TripoSR](docs/MESH.md), from a single photo | 520 MB |
-| **Voice** | Your system's voices, or [ZONOS3-Mini](docs/ZONOS.md) | 1.2 GB |
-| **Listen** | [Whisper small](https://huggingface.co/Systran/faster-whisper-small), in almost any language | 700 MB |
+| Studio     | Starts with                                                                                                                                                                                  |      Download |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------: |
+| **Chat**   | [Qwen3 4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF), or [Qwen2.5 1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) with less than 16 GB of memory                              | 2.5 or 1.1 GB |
+| **Image**  | [FLUX.2 klein](https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF), or [Stable Diffusion 1.5](https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive) with less than 16 GB of memory | 5.3 or 2.1 GB |
+| **Video**  | [Wan 2.1 1.3B](https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged)                                                                                                                  |        6.8 GB |
+| **3D**     | [TripoSR](docs/MESH.md), from a single photo                                                                                                                                                 |        520 MB |
+| **Voice**  | Your system's voices, or [ZONOS3-Mini](docs/ZONOS.md)                                                                                                                                        |        1.2 GB |
+| **Listen** | [Whisper small](https://huggingface.co/Systran/faster-whisper-small), in almost any language                                                                                                 |        700 MB |
+
+### Works with the newest models
+
+|                      |                                                                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Omni chat**        | Give a model like Gemma 4 a picture, a recording or a video, and ask about it.                                                                      |
+| **Pictures**         | FLUX.2 and FLUX 3, Z-Image, Qwen-Image 2.1, Krea 2, ERNIE-Image, MOSS Image, MiniMax H3 and more. Several can edit a photo from plain instructions. |
+| **Video**            | Wan 2.2, LTX 2.5 and MiniMax H3. Most can start from a photo, and some add sound.                                                                   |
+| **Speech and songs** | Kokoro's many voices, voice matching, and YuE2, which sings your lyrics.                                                                            |
+
+These come in several parts. Ultra knows which, downloads them together and picks the right settings. See [every supported model](docs/MODELS.md), and which ones we have run ourselves.
 
 ### Talk, out loud
 
@@ -117,11 +128,11 @@ You see one box. Behind it, Ultra:
 
 ## What you need
 
-| | Works | Comfortable |
-| --- | --- | --- |
-| **Memory** | 8 GB, with small models | 16 GB or more |
+|              | Works                                      | Comfortable                                                         |
+| ------------ | ------------------------------------------ | ------------------------------------------------------------------- |
+| **Memory**   | 8 GB, with small models                    | 16 GB or more                                                       |
 | **Graphics** | None. Everything can run on the processor. | Apple Silicon, or a card with Vulkan drivers (NVIDIA, AMD or Intel) |
-| **Disk** | About 2 GB with the smallest chat model | 16 GB for all six studios |
+| **Disk**     | About 2 GB with the smallest chat model    | 16 GB for all six studios                                           |
 
 Small models make mistakes. For better answers, open **Models → Recommended** and choose the largest one marked **Runs well**.
 
@@ -142,12 +153,12 @@ To erase everything, delete the folder that **Settings → Open models** shows, 
 
 Use <kbd>Ctrl</kbd> in place of <kbd>⌘</kbd> on Windows and Linux.
 
-| | |
-| --- | --- |
-| <kbd>⌘</kbd> <kbd>K</kbd> | Search everything |
-| <kbd>⌘</kbd> <kbd>N</kbd> | New chat |
-| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>6</kbd> | Chat, Image, Video, 3D, Voice, Listen |
-| <kbd>⌘</kbd> <kbd>,</kbd> | Settings |
+|                                                                                     |                                                         |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| <kbd>⌘</kbd> <kbd>K</kbd>                                                           | Search everything                                       |
+| <kbd>⌘</kbd> <kbd>N</kbd>                                                           | New chat                                                |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>6</kbd>                                           | Chat, Image, Video, 3D, Voice, Listen                   |
+| <kbd>⌘</kbd> <kbd>,</kbd>                                                           | Settings                                                |
 | <kbd>⌥</kbd> <kbd>Space</kbd>, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Quick Ask from any app, once you turn it on in Settings |
 
 ## Build it yourself
@@ -167,12 +178,12 @@ npm start
 <details>
 <summary><b>How it is put together</b></summary>
 
-| Folder | What is inside |
-| --- | --- |
-| `src` | The interface, in React. All motion lives in `motion.jsx`, and all colour and type in `style.css`. |
+| Folder    | What is inside                                                                                     |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `src`     | The interface, in React. All motion lives in `motion.jsx`, and all colour and type in `style.css`. |
 | `backend` | The Electron main process: job queue, model downloads, documents, and one adapter for each engine. |
-| `scripts` | Engine downloads, packaging, and `smoke.mjs`, which drives the finished app through every studio. |
-| `tests` | Fast offline tests. |
+| `scripts` | Engine downloads, packaging, and `smoke.mjs`, which drives the finished app through every studio.  |
+| `tests`   | Fast offline tests.                                                                                |
 
 </details>
 

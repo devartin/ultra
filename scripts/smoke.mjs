@@ -3,7 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { join, resolve } from 'node:path'
 
-const [program, ...flags] = process.argv.slice(2)
+const flags = process.argv.slice(2)
+const program = flags.find((word) => !word.startsWith('--'))
 const full = flags.includes('--full')
 const deep = flags.includes('--deep')
 const models = flags.includes('--models')
