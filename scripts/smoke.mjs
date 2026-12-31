@@ -46,7 +46,10 @@ const problems = []
 page.on('pageerror', (error) => problems.push(error.message))
 const button = (name) => page.getByRole('button', { name, exact: true })
 const go = (name) => page.locator('aside').getByRole('button', { name, exact: true }).click()
-const idle = (timeout) => page.waitForFunction(() => !document.querySelector('.nav em'), null, { timeout })
+const idle = async (timeout) => {
+  await page.waitForTimeout(700)
+  await page.waitForFunction(() => !document.querySelector('.nav em'), null, { timeout })
+}
 const jobs = () => page.evaluate(async () => (await window.ultra.call('inspect')).jobs)
 async function step(name, action) {
   const started = Date.now()
@@ -585,6 +588,7 @@ if (models) {
   }
 }
 await step('share a model', async () => {
+  await idle(120000)
   await go('Tools')
   await page.locator('.tool', { hasText: 'Use in other apps' }).click()
   await button('Start sharing').click()

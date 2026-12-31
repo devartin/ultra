@@ -45,7 +45,10 @@ export class Queue {
       } catch {
         this.damaged = true
       }
-      if (this.damaged) renameSync(this.path, join(root, 'history-damaged-' + Date.now() + '.json'))
+      if (this.damaged) {
+        renameSync(this.path, join(root, 'history-damaged-' + Date.now() + '.json'))
+        if (this.jobs.length) writeFileSync(this.path, JSON.stringify(this.jobs), { mode: 0o600 })
+      }
     }
     for (const job of this.jobs)
       if (active(job)) Object.assign(job, { status: 'cancelled', message: 'Interrupted when Ultra closed' })

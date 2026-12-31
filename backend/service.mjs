@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
-import { statfs, writeFile, readFile, lstat, cp, mkdir, rename, rm } from 'node:fs/promises'
+import { statfs, writeFile, readFile, lstat, cp, mkdir, readdir, rename, rm } from 'node:fs/promises'
 import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Queue, active } from './queue.mjs'
@@ -21,6 +21,7 @@ import {
   roomFor,
   say,
   stopSpeaking,
+  freeVoice,
   bulk,
   voicesOf,
 } from './native.mjs'
@@ -194,7 +195,11 @@ export function createService(root, notify) {
   const documents = createDocuments(root)
   const memory = createMemory(root)
   const inUse = () => new Set(queue.jobs.flatMap((j) => j.documents?.map((f) => f.id) || []))
-  if (!queue.damaged) documents.prune(inUse()).catch(() => {})
+  readdir(root)
+    .then((names) => {
+      if (!names.some((name) => name.startsWith('history-damaged-'))) return documents.prune(inUse())
+    })
+    .catch(() => {})
   const prefsFile = join(root, 'settings.json')
   let settings = { comfy: 8188, trellis: 7860, inside: 8642, '4d': 7861, api: 8765 }
   const readPrefs = readFile(prefsFile, 'utf8')
@@ -461,7 +466,9 @@ export function createService(root, notify) {
     const inChat = mode === 'image' && preset === 'sd' && d.inChat === true
     const thread =
       mode === 'chat' || inChat
-        ? queue.jobs.find((j) => d.thread && j.thread === d.thread)?.thread || randomUUID()
+        ? (d.replace && queue.jobs.find((j) => j.id === d.replace)?.thread) ||
+          queue.jobs.find((j) => d.thread && j.thread === d.thread)?.thread ||
+          randomUUID()
         : undefined
     if (inChat) opts.asked = String(d.asked || prompt).slice(0, 2000)
     const mask = preset === 'sd' && d.mask ? attachment(d.mask) : undefined
@@ -480,9 +487,15 @@ export function createService(root, notify) {
       mode === 'chat' && origin ? queue.jobs.find((j) => j.id === origin && j.mode === 'chat') : undefined
     const replaced = d.replace ? prior : undefined
     if (replaced && active(replaced)) throw new Error('Stop this job first.')
-    const first = replaced && (queue.jobs.find((j) => j.id === replaced.replaces) || replaced)
+    const first =
+      replaced &&
+      (queue.jobs.find((j) => j.id === replaced.replaces && j.thread === replaced.thread) || replaced)
     const attempts = () =>
-      first ? queue.jobs.filter((j) => j.id === first.id || j.replaces === first.id) : []
+      first
+        ? queue.jobs.filter(
+            (j) => j.thread === first.thread && (j.id === first.id || j.replaces === first.id),
+          )
+        : []
     const repeat = attempts().find(active)
     if (repeat) return repeat.id
     if (first) opts.replaces = first.id
@@ -526,16 +539,17 @@ export function createService(root, notify) {
     }
     const task = async (ctx) => {
       const args = { ...opts, ...ctx, root, input, mask, library: await hub.list() }
-      const turns = (skip = []) =>
-        queue.jobs
-          .filter(
-            (j) =>
-              j.thread === thread &&
-              !skip.includes(j.id) &&
-              !(j.replaces && queue.jobs.some((k) => k.id === j.replaces)) &&
-              (j.status === 'done' || (j.status === 'cancelled' && j.text)),
-          )
+      const turns = (skip = []) => {
+        const answered = new Set()
+        return queue.jobs
+          .filter((j) => {
+            if (j.thread !== thread || skip.includes(j.id)) return false
+            if (j.status !== 'done' && !(j.status === 'cancelled' && j.text)) return false
+            const question = j.replaces || j.id
+            return !answered.has(question) && answered.add(question)
+          })
           .reverse()
+      }
       let rewritten
       if (inChat && d.refers) {
         const file = args.library.find((f) => key(f) === d.chatModel && isChat(f))
@@ -560,8 +574,10 @@ export function createService(root, notify) {
       }
 
       if (!['chat', 'listen'].includes(mode) && !['system', 'speech'].includes(preset)) {
-        await releaseChat()
-        if (preset !== 'song') await stopSpeaking()
+        const stopped = new Promise((_, reject) =>
+          ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true }),
+        )
+        await Promise.race([Promise.all([releaseChat(), preset !== 'song' && freeVoice()]), stopped])
       }
       if (mode === 'chat') {
         const insights = []
@@ -799,7 +815,10 @@ export function createService(root, notify) {
       const job = queue.jobs.find((j) => j.id === id && j.thread)
       if (!job) throw new Error('Unknown item.')
       const at = queue.jobs.indexOf(job)
-      const before = queue.jobs.slice(at + 1).filter((j) => j.thread === job.thread && !active(j))
+      const question = job.replaces || job.id
+      const before = queue.jobs
+        .slice(at + 1)
+        .filter((j) => j.thread === job.thread && !active(j) && (j.replaces || j.id) !== question)
       if (!before.length) return ''
       const thread = randomUUID()
       const ids = new Map(before.map((j) => [j.id, randomUUID()]))
@@ -813,6 +832,7 @@ export function createService(root, notify) {
           ...j,
           id: ids.get(j.id),
           thread,
+          replaces: ids.get(j.replaces),
           ...(j.digest ? { digest: { ...j.digest, after: ids.get(j.digest.after) || j.digest.after } } : {}),
         })),
       )
@@ -830,7 +850,8 @@ export function createService(root, notify) {
       await share(file, port(settings.api), settings.apiKey, AbortSignal.timeout(180_000))
     },
     async stopSharing() {
-      if (busy()) throw new Error('Wait for the current job to finish first.')
+      if (queue.jobs.some((j) => j.status === 'running' && j.thread))
+        throw new Error('Wait for the current answer to finish first.')
       await stopSharing()
     },
     async clearPartial() {

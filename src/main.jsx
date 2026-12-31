@@ -172,13 +172,13 @@ function Home() {
   const choice = (id) => {
     pinned.current = !!text
     led.current = false
+    localStorage.setItem('mode', id)
     pick(id)
   }
   const pick = (id) => {
     if (id === mode) return
     const tab = document.querySelector('.gels [data-gel="' + id + '"]')
     wash.current = { from: mode, x: tab.offsetLeft + tab.offsetWidth / 2 - tab.parentElement.offsetLeft }
-    localStorage.setItem('mode', id)
     choose(id)
   }
   const start = (extra) => {
@@ -418,7 +418,12 @@ function App() {
     setToast({ message, error })
     timer.current = setTimeout(dismiss, error ? 8000 : 3500)
   }
-  const close = () => morph(() => setDialog((now) => (now === dialog ? null : now)))
+  const facing = useRef(null)
+  facing.current = dialog
+  const close = () => {
+    const was = facing.current
+    morph(() => setDialog((now) => (now === was ? null : now)))
+  }
   const dismiss = () => {
     setToast((t) => t && { ...t, leaving: true })
     leaving.current = setTimeout(() => setToast(null), 220)

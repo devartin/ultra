@@ -1,9 +1,28 @@
 import { inflateRawSync } from 'node:zlib'
 
-const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+const latin =
+  'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
+const entities = {
+  ...Object.fromEntries(latin.split(' ').map((name, i) => [name, String.fromCharCode(160 + i)])),
+  ...{ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: '', euro: '€', trade: '™' },
+  ...{ ndash: '–', mdash: '—', hellip: '…', bull: '•', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”' },
+  ...{ sbquo: '‚', bdquo: '„', lsaquo: '‹', rsaquo: '›', larr: '←', rarr: '→', minus: '−', le: '≤', ge: '≥' },
+  ...{
+    ne: '≠',
+    asymp: '≈',
+    infin: '∞',
+    check: '✓',
+    OElig: 'Œ',
+    oelig: 'œ',
+    Scaron: 'Š',
+    scaron: 'š',
+    ensp: ' ',
+  },
+  ...{ emsp: ' ', thinsp: ' ', zwnj: '', zwj: '' },
+}
 const decode = (text) =>
   text.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (all, name) => {
-    if (name[0] !== '#') return entities[name.toLowerCase()] ?? all
+    if (name[0] !== '#') return entities[name] ?? entities[name.toLowerCase()] ?? all
     const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1))
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
   })
@@ -54,6 +73,7 @@ const html = (text) =>
       .replace(/<(script|style|head|noscript|svg)\b[\s\S]*?<\/\1>/gi, '')
       .replace(/\s+/g, ' ')
       .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/t[dh]>\s*/gi, '\t')
       .replace(/<\/(p|div|li|h[1-6]|tr|section|article|blockquote)>/gi, '\n\n'),
   )
 const rtf = (text) =>
@@ -86,6 +106,9 @@ export async function readPages(ext, data) {
       tidy(
         unzip(data, 'content.xml')
           .toString('utf8')
+          .replace(/<text:tab[^>]*\/>/g, '\t')
+          .replace(/<text:s\b[^>]*\/>/g, ' ')
+          .replace(/<text:line-break\/>/g, '\n')
           .replace(/<\/text:(p|h)>/g, '\n\n'),
       ),
     ]

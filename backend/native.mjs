@@ -644,6 +644,7 @@ function dropVoice() {
   return retire(current)
 }
 export const stopSpeaking = () => voiceTurn(dropVoice)
+export const freeVoice = () => (speaker?.size > 1e9 ? stopSpeaking() : undefined)
 async function speechServer(file, library, song, signal, onProgress) {
   const fits = () => alive(speaker) && speaker.path === file.absolutePath
   if (fits()) return hold(speaker)
@@ -658,6 +659,7 @@ async function speechServer(file, library, song, signal, onProgress) {
     const props = await fetch(server.origin + '/props', { headers: { Authorization: 'Bearer ' + token } })
       .then((r) => r.json())
       .catch(() => ({}))
+    server.size = file.size
     server.voices = (props.voices || [])
       .map((v) => (typeof v === 'string' ? v : v.name || v.id))
       .filter(Boolean)

@@ -100,7 +100,7 @@ export const fileFor = (library, file) =>
   library.find((f) => key(f) === key(file) && (!file.size || file.size === f.size))
 export const installed = (library, pack) => pack.files.every((f) => fileFor(library, f))
 const helper =
-  /mmproj|vision-encoder|vocab|dense[-_]?only|(?:^|\/)(?:mtp|dflash|dspark|eagle\d?|ple|imatrix)(?:[-_][^/]*)?\.gguf$|(?:[-_](?:dflash\d?|dspark|draft)|(?:^|[-_./])lora|[-_.]imatrix)\.gguf$|(?:^|[-_./])lora[-_]|(?:^|[-_./])(?:dflash\d?|dspark|draft|cvec)(?=[-_./])/i
+  /mmproj|vision-encoder|vocab|dense[-_]?only|(?:^|\/)(?:mtp|dflash|dspark|eagle3|ple|imatrix)(?:[-_][^/]*)?\.gguf$|(?:[-_](?:dflash\d?|dspark|draft)|(?:^|[-_./])lora|[-_.]imatrix)\.gguf$|(?:^|[-_./])(?:dflash\d?|dspark|draft|cvec)(?=[-_./])/i
 const other =
   /umt5|t5-v1|kokoro|yue2|minimax[-_]?(?:music|h3)|[-_]tts|[-_]asr|voxcpm|chatterbox|z[-_]?image|flux[-_.]?[123](?!\d)|flux[-_.](?:schnell|dev|klein)|qwen[-_]?image|krea[-_.]?2|ernie[-_]image|ideogram|chroma[-_.]?(?:1|unlocked)|(?:moss|longcat)[-_]?image|ltx[-_.]?2|wan[-_.]?2[-_.]/i
 export const isChat = (f) =>
@@ -109,6 +109,7 @@ export const isChat = (f) =>
   !familyOf(f) &&
   !/ZONOS|triposr/i.test(f.repo) &&
   !helper.test(f.path) &&
+  !(/(?:^|[-_./])lora[-_]/i.test(f.path) && !(f.size > 1.5e9)) &&
   !other.test(f.path) &&
   !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(f.path)
 export const isImage = (f) =>
@@ -125,6 +126,7 @@ const stem = (path) =>
     .replace(/\.gguf$/, '')
     .replace(/[-_.]?mmproj[-_.]?/, '')
     .replace(/(?:^|[-_.])(?:ud|i?q\d\w*|bf16|fp?16|f32|\d{5}-of-\d{5})(?=[-_.]|$)/g, '')
+    .replace(/^(?:ggml[-_])?model$/, '')
 export const eyes = (library, model) => {
   const file = library.find((f) => key(f) === model)
   if (!file) return undefined

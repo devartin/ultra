@@ -155,7 +155,7 @@ export function variants(repo, files, task) {
   return unique.map(({ expected, ...g }) => {
     g.paths.sort()
     g.path = g.paths[0]
-    const file = { repo, path: g.path }
+    const file = { repo, path: g.path, size: g.size }
     const other =
       task &&
       !['text-generation', 'image-text-to-text', 'any-to-any', 'audio-text-to-text', 'chat', 'code'].includes(

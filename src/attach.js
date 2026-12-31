@@ -116,16 +116,17 @@ export function play(url, follow) {
     sound.play().catch(over)
   })
 }
+const system = (words) =>
+  new Promise((done) => {
+    const speech = new SpeechSynthesisUtterance(words)
+    speech.onend = speech.onerror = done
+    speechSynthesis.speak(speech)
+  })
 export async function aloud(text, library) {
   hush()
   const model = reader(library),
     words = plain(text)
-  if (!model)
-    return new Promise((done) => {
-      const speech = new SpeechSynthesisUtterance(words)
-      speech.onend = speech.onerror = done
-      speechSynthesis.speak(speech)
-    })
+  if (!model) return system(words)
   let live = true
   const parts = split(words, 220)
   const stop = () => (live = false)
@@ -135,6 +136,7 @@ export async function aloud(text, library) {
     const url = await next
     if (!live) break
     next = parts[i + 1] && utter(parts[i + 1], model)
+    if (!url && !i) return system(words)
     if (!url) continue
     const playing = play(url)
     const end = current

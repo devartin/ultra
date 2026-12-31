@@ -243,3 +243,158 @@ test('engine crashes are explained in words', () => {
   assert.match(explain(metal, 'SIGABRT'), /cannot run the operation/)
   assert.match(explain('', 'SIGKILL'), /memory/)
 })
+
+test('everyday sentences go where people expect', () => {
+  const lists = {
+    chat: [
+      'Show me movies from 1999',
+      'Give me movies like The Matrix',
+      'Can you give me five movies about space?',
+      'Show me videos about knitting',
+      'Give me clips on tax law',
+      'How long should I boil an egg for?',
+      'Make this paragraph shorter',
+      'Create a cartoon script about a lazy dog',
+      'Give me a logo idea',
+      'Write a caption for my holiday photo',
+      'Draw a table with three columns for my budget',
+      'Animate a button with keyframes',
+      'Create a chart in Python',
+      'Generate a password',
+      'Make a meal plan for the week',
+      'Show me how photosynthesis works',
+      'Build a quiz about planets',
+      'Illustrate this point with an example',
+      'Draw up a rental agreement',
+      'Give me a summary of this video',
+      'Create a poster presentation outline',
+      'Design a database for a photo app',
+      'Imagine you are my boss',
+      'Paint a picture in words of the sea?',
+      'What makes a good portrait?',
+      'Generate alt text for an image',
+      'Create a movie night invitation',
+      'Make a list of audio books',
+      'Read this and tell me what it means',
+      'Say something nice about my sister',
+    ],
+    image: [
+      'Create a cute cartoon cat',
+      'make a logo design for my bakery',
+      'Create a logo called Bean',
+      'Make a black and white photo of a train',
+      'Draw a python wrapped around a tree',
+      'Create an app icon for a weather app',
+      'make a photo of a python snake in the jungle',
+      'draw a table with a bowl of fruit',
+      'I want to see a picture of a castle',
+      'generate an image of a video call',
+      'make a watercolor painting of tulips',
+      'please draw me a dragon',
+      'Could you make a picture of my dog as a king?',
+      'sketch a lighthouse at night',
+      'design a poster for a jazz night',
+      'make a sticker of a smiling avocado',
+      'imagine a city floating above the clouds',
+      'create a photorealistic owl',
+      'give me a wallpaper with mountains',
+      'illustrate a fox reading a newspaper',
+    ],
+    video: [
+      'Create a video ad for my bakery',
+      'make a short video of waves at night',
+      'generate an animation of a bouncing ball',
+      'animate a paper boat on a lake',
+      'make a movie about a brave mouse',
+      'create a clip where a car drives through rain',
+    ],
+    voice: ['say: good morning everyone', 'read this aloud: hello there', 'narrate once upon a time'],
+    '3d': ['make a 3d model of a chair', 'generate a 3D object of a mug'],
+  }
+  const wrong = Object.entries(lists).flatMap(([mode, list]) =>
+    list.filter((text) => route(text).mode !== mode).map((text) => [mode, route(text).mode, text]),
+  )
+  assert.deepEqual(wrong, [])
+})
+test('facts keep their abbreviations and lasting instructions', () => {
+  const facts = {
+    'Remember my doctor is Dr. Smith': 'my doctor is Dr. Smith',
+    'Remember that I work at St. Mary hospital.': 'I work at St. Mary hospital',
+    'Remember our company is based in the U.S. since 2019': 'our company is based in the U.S. since 2019',
+    'Remember to always answer in Spanish': 'to always answer in Spanish',
+    'Remember this: my locker is 1234': 'my locker is 1234',
+  }
+  for (const [text, fact] of Object.entries(facts)) assert.equal(worthKeeping(text), fact)
+})
+test('a repaired history is still there the next day, with its documents', async (t) => {
+  const dir = await folder(t)
+  const id = 'b'.repeat(8) + '-0000-0000-0000-000000000000'
+  const good = { id: 'a', mode: 'chat', status: 'done', prompt: 'x', documents: [{ id, name: 'a' }] }
+  await mkdir(join(dir, 'documents'))
+  const paper = join(dir, 'documents', id + '.json')
+  await writeFile(paper, '{}')
+  await (await import('node:fs/promises')).utimes(paper, 1, 1)
+  await writeFile(join(dir, 'history.json'), JSON.stringify([null, good]))
+  for (let launch = 1; launch < 3; launch++) {
+    const service = createService(dir, () => {})
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(service.queue.jobs.length, 1, 'launch ' + launch)
+    service.close()
+  }
+  assert.ok(existsSync(paper))
+})
+test('stopped and repeated answers never leak between conversations', async (t) => {
+  const dir = await folder(t)
+  const service = createService(dir, () => {})
+  t.after(() => service.close())
+  const { queue, handlers } = service
+  const job = (id, more) => ({
+    id,
+    mode: 'chat',
+    preset: 'chat',
+    thread: 'one',
+    status: 'done',
+    files: [],
+    ...more,
+  })
+  const ids = Array.from({ length: 4 }, (_, i) => String(i).repeat(8) + '-0000-4000-8000-000000000000')
+  queue.jobs = [
+    job(ids[2], { prompt: 'Q2', text: 'half', status: 'cancelled', replaces: ids[1] }),
+    job(ids[1], { prompt: 'Q2', text: 'old' }),
+    job(ids[0], { prompt: 'Q1', text: 'one' }),
+  ]
+  const thread = await handlers.fork({ id: ids[2] })
+  const copies = queue.jobs.filter((j) => j.thread === thread)
+  assert.deepEqual(
+    copies.map((j) => [j.prompt, j.replaces]),
+    [['Q1', undefined]],
+  )
+  queue.jobs.unshift(job(ids[3], { prompt: 'Q3', text: 'three' }))
+  const again = await handlers.fork({ id: ids[3] })
+  const [stopped, old] = queue.jobs.filter((j) => j.thread === again)
+  assert.equal(stopped.replaces, old.id)
+})
+test('web pages keep their accents, prices and columns', async (t) => {
+  const documents = createDocuments(await folder(t))
+  const page =
+    '<table><tr><td>Rent</td><td>&pound;900</td></tr></table><p>Caf&eacute; &Eacute;toile &mdash; open</p>'
+  const { id } = await documents.add({ name: 'a.html', data: Buffer.from(page) })
+  const [{ text }] = await documents.search([id], '', 1e6)
+  assert.match(text, /Rent\s£900/)
+  assert.match(text, /Café Étoile — open/)
+})
+test('generic companions still give imported models sight, and real models stay visible', () => {
+  const library = [
+    { repo: 'Local/Imports', path: 'gemma-3-12b-it-Q4_K_M.gguf' },
+    {
+      repo: 'Local/Imports',
+      path: 'mmproj-model-f16.gguf',
+      senses: { see: true, hear: false, speak: false },
+    },
+  ]
+  assert.ok(senses(library, 'Local/Imports/gemma-3-12b-it-Q4_K_M.gguf').see)
+  assert.ok(isChat({ repo: 'Mungert/Eagle2-9B-GGUF', path: 'Eagle2-9B-q4_k_m.gguf' }))
+  const merged = { repo: 'm/Qwen3-32B-LoRA-ECHO-GGUF', path: 'Qwen3-32B-LoRA-ECHO.i1-Q4_K_M.gguf' }
+  assert.ok(isChat({ ...merged, size: 19e9 }))
+  assert.ok(!isChat({ ...merged, size: 2e8 }))
+})

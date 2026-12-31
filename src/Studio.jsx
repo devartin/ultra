@@ -691,7 +691,10 @@ function Chat() {
     const last = jobs.findLast((j) => j.text)
     if (text === draft && ['video', '3d', 'voice'].includes(plan.mode)) {
       set('')
-      if (plan.mode === 'voice' && plan.refers && last) return aloud(last.text, state.library)
+      if (plan.mode === 'voice' && plan.refers && last) {
+        aloud(last.text, state.library)
+        return
+      }
       return go(plan.mode, { initial: plan.subject, run: true })
     }
     if (text === draft && gel === 'image') {
@@ -1384,9 +1387,11 @@ function Create({ preset, prompt, type, setPreset, painting, paint }) {
     (!external || !!remote) &&
     (custom ? !!workflow : !external || !!model || large)
   const [cast, setCast] = useState([])
+  useEffect(() => setCast([]), [model])
+
   const working = state.jobs.some((j) => j.status === 'running' && j.mode !== 'setup')
   useEffect(() => {
-    if (!speech || !model) return
+    if (!speech || !model || working) return
     let live = true
     call('voices', { model }).then(
       (list) => live && setCast(list.map((name) => ({ name, label: voiceName(name) }))),
