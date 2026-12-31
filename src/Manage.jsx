@@ -42,10 +42,11 @@ import { version } from '../package.json'
 
 const kinds = [
   ['chat', 'Chat', (f) => isChat(f) || /mmproj/i.test(f.path)],
-  ['image', 'Image', (f) => isImage(f)],
+  ['image', 'Image', (f) => isImage(f) || /esrgan/i.test(f.path)],
   ['video', 'Video', (f) => /wan|umt5/i.test(key(f))],
   ['3d', '3D', (f) => /triposr|u-?2-?net/i.test(key(f))],
   ['voice', 'Voice', (f) => /zonos/i.test(key(f))],
+  ['listen', 'Listen', (f) => /whisper/i.test(key(f))],
   ['other', 'Other', () => true],
 ]
 

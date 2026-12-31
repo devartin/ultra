@@ -1,5 +1,6 @@
 import { _electron } from 'playwright-core'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import sharp from 'sharp'
 import { join, resolve } from 'node:path'
 
 const [program, ...flags] = process.argv.slice(2)
@@ -8,6 +9,20 @@ const deep = flags.includes('--deep')
 const place = resolve('output/smoke')
 const root = join(place, 'profile-' + Date.now())
 mkdirSync(root, { recursive: true })
+const speech = readFileSync('docs/examples/welcome.wav')
+const voice = Buffer.concat([speech, Buffer.alloc(speech.readUInt32LE(28) * 3)])
+voice.writeUInt32LE(voice.length - 8, 4)
+voice.writeUInt32LE(voice.length - speech.indexOf('data') - 8, speech.indexOf('data') + 4)
+const microphone = join(place, 'microphone.wav')
+writeFileSync(microphone, voice)
+await sharp({ create: { width: 64, height: 64, channels: 3, background: '#d2552b' } })
+  .png()
+  .toFile(join(place, 'small.png'))
+const sound = [
+  '--use-fake-device-for-media-stream',
+  '--use-file-for-fake-audio-capture=' + microphone,
+  '--disable-features=AudioServiceSandbox,AudioServiceOutOfProcess',
+]
 const app = await _electron.launch({
   executablePath:
     program ||
@@ -19,7 +34,7 @@ const app = await _electron.launch({
           ? 'electron.exe'
           : 'electron',
     ),
-  args: program ? [] : ['.'],
+  args: [...(program ? [] : ['.']), ...sound],
   env: { ...process.env, ULTRA_TEST_ROOT: root },
   timeout: 60000,
 })
@@ -86,7 +101,7 @@ await step('home', async () =>
 )
 await step('first run', async () => {
   const kits = await page.locator('.kit').allInnerTexts()
-  if (kits.length !== 5) throw new Error('Expected five studios to choose from')
+  if (kits.length !== 6) throw new Error('Expected six studios to choose from')
   return (await page.locator('.welcome .primary').innerText()).replace(/\s+/g, ' ')
 })
 await step('home follows the words', async () => {
@@ -111,6 +126,10 @@ await step('chat', async () => {
   await page.keyboard.press('Enter')
   await page.getByLabel('Regenerate answer').waitFor({ timeout: 120000 })
   await page.waitForTimeout(900)
+  await page.getByLabel('Copy answer').last().click()
+  await page.waitForTimeout(300)
+  if (!/paris/i.test(await app.evaluate(({ clipboard }) => clipboard.readText())))
+    throw new Error('Copy did not work')
   const { speed } = (await jobs())[0]
   return (
     JSON.stringify(await page.locator('.prose').last().innerText()) + ' at ' + Math.round(speed) + ' tokens/s'
@@ -144,7 +163,7 @@ await step('system voice', async () => {
 if (full) {
   const install = (id) => page.evaluate((id) => window.ultra.call('setup', { id }), id)
   await step('large downloads', async () => {
-    for (const id of ['sd', 'zonos', 'mesh']) await install(id)
+    for (const id of ['sd', 'zonos', 'mesh', 'listen', 'enlarge']) await install(id)
     await idle(1500000)
     const bad = (await jobs()).filter((j) => j.mode === 'setup' && j.status !== 'done')
     if (bad.length) throw new Error(bad.map((j) => j.title + ': ' + j.message).join(' | '))
@@ -190,6 +209,46 @@ if (full) {
     await idle(900000)
     const job = (await jobs())[0]
     if (job.status !== 'done' || !job.thread) throw new Error(job.message)
+  })
+  await step('transcribe', async () => {
+    await go('Listen')
+    await page.getByLabel('Choose a recording').setInputFiles(resolve('docs/examples/welcome.wav'))
+    await page.locator('.lines p').first().waitFor({ timeout: 240000 })
+    const text = await page.locator('.lines').innerText()
+    if (!/ultra|welcome|local|studio/i.test(text)) throw new Error('Heard: ' + text)
+    return JSON.stringify(text.replace(/\s+/g, ' ').slice(0, 140))
+  })
+  await step('dictate', async () => {
+    await go('Chat')
+    await button('New chat').click()
+    await page.waitForTimeout(500)
+    await button('Dictate').click()
+    await page.waitForTimeout(6000)
+    await button('Finish dictating').click()
+    await page.waitForFunction(() => document.querySelector('.composer textarea').value.length > 4, null, {
+      timeout: 90000,
+    })
+    const heard = await page.locator('.composer textarea').inputValue()
+    await page.locator('.composer textarea').fill('')
+    return JSON.stringify(heard.slice(0, 120))
+  })
+  await step('talk', async () => {
+    await button('Talk').click()
+    await page.locator('.is-speaking').waitFor({ timeout: 180000 })
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: join(place, 'talking.png') })
+    await page.keyboard.press('Escape')
+    await idle(120000)
+    return JSON.stringify((await jobs())[0].text.slice(0, 120))
+  })
+  await step('enlarge', async () => {
+    await go('Image')
+    await page.getByLabel('Engine').selectOption('enlarge')
+    await page.locator('input[type=file]').setInputFiles(join(place, 'small.png'))
+    await button('Enlarge picture').click()
+    await page.locator('.canvas .preview').waitFor({ timeout: 600000 })
+    const size = await page.locator('.canvas .preview').evaluate((i) => i.decode().then(() => i.naturalWidth))
+    if (size !== 256) throw new Error('Expected 256 pixels, got ' + size)
   })
   await step('natural voice', async () => {
     await go('Voice')
@@ -248,6 +307,22 @@ if (deep) {
     const [plain] = await jobs()
     if (!/rome/i.test(plain.text) || plain.thinking) throw new Error(plain.message + ' ' + plain.text)
     return 'thought for ' + thought.thinking.length + ' characters, ' + Math.round(plain.speed) + ' tokens/s'
+  })
+  await step('run a page', async () => {
+    await go('Chat')
+    await button('New chat').click()
+    await page.waitForTimeout(500)
+    await page.getByLabel('Chat model').selectOption('Qwen/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf')
+    await page
+      .locator('.composer textarea')
+      .fill(
+        'Write a very short complete HTML page with one button labelled Press. Reply with only the html code block.',
+      )
+    await page.keyboard.press('Enter')
+    await idle(900000)
+    await page.waitForTimeout(1500)
+    await button('Run it').first().click()
+    await page.frameLocator('.stage iframe').locator('button').first().waitFor()
   })
   await step('model that sees', async () => {
     const repo = 'ggml-org/SmolVLM-500M-Instruct-GGUF'

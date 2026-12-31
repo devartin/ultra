@@ -445,15 +445,18 @@ export function Reveal({ src, alt, fresh }) {
 }
 
 const clock = (s) => Math.floor((s || 0) / 60) + ':' + String(Math.floor((s || 0) % 60)).padStart(2, '0')
-export function Player({ src }) {
-  const audio = useRef(null),
+export function Player({ src, ref, plain, onTime }) {
+  const own = useRef(null),
     bars = useRef(null)
+  const audio = ref || own
   const [peaks, setPeaks] = useState([]),
     [playing, setPlaying] = useState(false),
     [time, setTime] = useState(0),
     [length, setLength] = useState(0)
   useEffect(() => {
     let live = true
+    if (plain)
+      return setPeaks(Array.from({ length: 88 }, (_, i) => 0.22 + 0.16 * Math.abs(Math.sin(i * 1.7))))
     fetch(src)
       .then((r) => r.arrayBuffer())
       .then((data) => new OfflineAudioContext(1, 1, 44100).decodeAudioData(data))
@@ -545,7 +548,11 @@ export function Player({ src }) {
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => seek(0)}
-        onTimeUpdate={(e) => setTime(e.target.currentTime)}
+        onLoadedMetadata={(e) => Number.isFinite(e.target.duration) && setLength(e.target.duration)}
+        onTimeUpdate={(e) => {
+          setTime(e.target.currentTime)
+          onTime?.(e.target.currentTime)
+        }}
       />
     </div>
   )

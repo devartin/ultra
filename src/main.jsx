@@ -28,6 +28,7 @@ import { Glider, morph } from './motion'
 import Studio from './Studio'
 import { Compare, Server } from './Toolbox'
 import Quick from './Quick'
+import Listen from './Listen'
 import { route } from '../backend/intent.mjs'
 import { Hub, Settings, Tools } from './Manage'
 import { Library, Queue, Result } from './Results'
@@ -40,7 +41,7 @@ document.documentElement.style.colorScheme = localStorage.getItem('theme') || ''
 
 const engineFor = (mode, state) =>
   mode === 'chat' && state.system.memory >= 15e9 ? 'qwen3-4b' : engines[mode]
-const engines = { chat: 'qwen', image: 'sd', video: 'wan', '3d': 'mesh', voice: 'zonos' }
+const engines = { chat: 'qwen', image: 'sd', video: 'wan', '3d': 'mesh', voice: 'zonos', listen: 'listen' }
 const hints = {
   chat: 'Ask a question, or paste something to work on',
   image: 'Describe a scene, its light and its mood',
@@ -192,7 +193,12 @@ function Home() {
         <i className="under" data-gel={wash.current.from} />
         <i className="wash" key={mode} data-gel={mode} style={{ '--x': wash.current.x + 'px' }} />
         <h1 key={mode + 'title'}>{studio(mode)[3]}</h1>
-        {mode === '3d' ? (
+        {mode === 'listen' ? (
+          <p>
+            Turn a recording, meeting or video into text with timestamps and subtitles, or record something
+            now.
+          </p>
+        ) : mode === '3d' ? (
           <p>
             Choose one clear photo of a single object. Ultra builds a mesh you can turn around and export.
           </p>
@@ -231,6 +237,20 @@ function Home() {
                 ? 'Downloading, ' + Math.floor(job.progress * 100) + '%'
                 : 'Get ' + pack.name + ', ' + bytes(pack.bytes)}
             </button>
+          ) : mode === 'listen' ? (
+            <div className="row">
+              <label className="btn big pickfile">
+                Choose a recording
+                <input
+                  type="file"
+                  accept="audio/*,video/*,.mkv,.opus"
+                  onChange={(e) => e.target.files[0] && go('listen', { file: e.target.files[0] })}
+                />
+              </label>
+              <button className="btn primary big" onClick={() => go('listen', { record: true })}>
+                Record
+              </button>
+            </div>
           ) : mode === '3d' ? (
             <label className="btn primary big pickfile">
               Choose a photo
@@ -534,6 +554,7 @@ function App() {
       settings: Settings,
       compare: Compare,
       server: Server,
+      listen: Listen,
     }[page] || Studio
   const opened = state.jobs.find((j) => j.id === view)
   return (

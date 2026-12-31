@@ -28,6 +28,9 @@ export const packs = [
   pack('qwen3-8b', 'chat', 'Qwen3 8B', 'Best chat quality for 16 GB Macs', [
     ['Qwen/Qwen3-8B-GGUF', 'Qwen3-8B-Q4_K_M.gguf', 5027783488],
   ]),
+  pack('enlarge', 'image', 'Real-ESRGAN', 'Makes any picture four times bigger', [
+    ['Comfy-Org/Real-ESRGAN', 'RealESRGAN_x4plus.safetensors', 66857836],
+  ]),
   pack('smol', 'chat', 'SmolLM2 135M', 'Lightweight test model', [
     ['bartowski/SmolLM2-135M-Instruct-GGUF', 'SmolLM2-135M-Instruct-Q4_K_M.gguf', 105454432],
   ]),
@@ -67,7 +70,7 @@ export const isChat = (f) =>
   !/-(?!00001)\d{5}-of-\d{5}\.gguf$/i.test(f.path)
 export const isImage = (f) =>
   /\.safetensors$/i.test(f.path) &&
-  !/ZONOS|triposr|text_encoders|diffusion_models|\/vae\/|unet\/|lora|huggingface.*model-\d+|(?:^|\/)model(?:-\d+-of-\d+)?\.safetensors|hunyuan.?3d|svd|stable.video.diffusion/i.test(
+  !/ZONOS|triposr|esrgan|faster-whisper|text_encoders|diffusion_models|\/vae\/|unet\/|lora|huggingface.*model-\d+|(?:^|\/)model(?:-\d+-of-\d+)?\.safetensors|hunyuan.?3d|svd|stable.video.diffusion/i.test(
     key(f),
   )
 

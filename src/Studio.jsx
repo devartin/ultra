@@ -53,6 +53,9 @@ import {
 import { Glider, Wave, blocks, morph, reduced, rehypeWords, useFlow, useFollow } from './motion'
 import { useRich } from './rich'
 import Paint from './Paint'
+import Run, { runnable } from './Run'
+import Talk from './Talk'
+import { Dictate } from './Listen'
 import { route } from '../backend/intent.mjs'
 import { key, isChat, isImage, eyes } from '../backend/catalog.mjs'
 import { EngineButton } from './Manage'
@@ -64,8 +67,9 @@ const taskOf = {
   video: 'text-to-video',
   '3d': 'image-to-3d',
   voice: 'text-to-speech',
+  listen: 'automatic-speech-recognition',
 }
-function Setup({ id }) {
+export function Setup({ id }) {
   const { state, download, go } = useApp()
   const p = packList(state).find((p) => p.id === id)
   const job = state.jobs.find((j) => j.setupKey === id && active(j))
@@ -155,6 +159,7 @@ function Code({ children }) {
         <Copy />
       </IconBtn>
       <pre ref={box}>{children}</pre>
+      {runnable(language) && <Run language={language} read={() => box.current.innerText} />}
     </div>
   )
 }
@@ -347,7 +352,7 @@ function Chat() {
     [maxTokens, limit] = useState(saved.maxTokens ?? 1024),
     [system, instruct] = useState(saved.system || ''),
     [think, ponder] = useState(saved.think || false),
-    [docs, setDocs] = useKept('chat.docs', opts.fresh || opts.run ? [] : undefined, null),
+    [docs, setDocs] = useKept('chat.docs', opts.docs ?? (opts.fresh || opts.run ? [] : undefined), null),
     [pics, setPics] = useState([]),
     [reading, setReading] = useState(''),
     [assistant, cast] = useState(null),
@@ -358,7 +363,8 @@ function Chat() {
   const jobs = state.jobs.filter((j) => (thread && j.thread === thread) || j.id === submitted).reverse()
   const { view, log, stick, away, latest: jump } = useFollow()
   const [literal, answerInWords] = useState(false),
-    [revising, revise] = useState(null)
+    [revising, revise] = useState(null),
+    [talking, converse] = useState(false)
   const latest = jobs.at(-1),
     waiting = active(latest)
   useLayoutEffect(() => {
@@ -423,6 +429,24 @@ function Chat() {
       documents: job.documents,
     })
     if (id) update(id)
+  }
+  async function say(text) {
+    const id = await request('generate', {
+      ...options,
+      think: false,
+      maxTokens: 400,
+      thread: latest?.thread || thread,
+      documents: attached,
+      system: [
+        options.system,
+        'You are speaking aloud. Reply in one to three short, natural sentences. No lists, symbols or code.',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      prompt: text,
+    })
+    if (id) update(id)
+    return id
   }
   const transcript = () =>
     jobs
@@ -498,6 +522,14 @@ function Chat() {
   }
   return (
     <div className="chatview">
+      {talking && (
+        <Talk
+          ask={say}
+          job={latest}
+          halt={() => request('cancel', { id: latest.id })}
+          close={() => converse(false)}
+        />
+      )}
       {editing && (
         <RoleEditor
           role={editing}
@@ -576,6 +608,16 @@ function Chat() {
               >
                 <Trash2 />
               </IconBtn>
+            )}
+            {models.length > 0 && (
+              <button
+                className="btn"
+                onClick={() => (state.listen.ready ? converse(true) : go('listen'))}
+                title="Have a spoken conversation"
+              >
+                <AudioLines />
+                Talk
+              </button>
             )}
             <IconBtn label="Chat settings" aria-expanded={advanced} onClick={() => toggle(!advanced)}>
               <SlidersHorizontal />
@@ -896,6 +938,7 @@ function Chat() {
               </div>
             )}
           </div>
+          <Dictate onText={(text) => set((draft ? draft.trimEnd() + ' ' : '') + text)} />
           {waiting ? (
             <button
               className="send stop"
@@ -923,6 +966,7 @@ const presets = {
   image: [
     ['sd', 'Stable Diffusion · built in'],
     ['cutout', 'Remove a background'],
+    ['enlarge', 'Enlarge four times'],
     ['minimax', 'MiniMax H3 Image'],
     ['image', 'ComfyUI checkpoint'],
     ['custom', 'Custom workflow'],
@@ -1202,7 +1246,7 @@ function Create({ preset, prompt, type, setPreset }) {
     system = preset === 'system',
     isVoice = page === 'voice'
   const external = custom || ['image', 'video', '3d', 'minimax', 'pan2', 'trellis'].includes(preset)
-  const source = ['3d', 'trellis', 'mesh', 'video', 'cutout'].includes(preset),
+  const source = ['3d', 'trellis', 'mesh', 'video', 'cutout', 'enlarge'].includes(preset),
     attach = source || zonos || custom || page === 'image' || preset === 'pan2'
   const large = ['pan2', 'minimax'].includes(preset)
   const available = state.library.filter(isImage).map(key)
@@ -1367,7 +1411,10 @@ function Create({ preset, prompt, type, setPreset }) {
         ) : shown ? (
           <Result
             change={
-              page === 'image' && available.length > 0 && shown.preset !== 'cutout' && shown.files?.length
+              page === 'image' &&
+              available.length > 0 &&
+              !['cutout', 'enlarge'].includes(shown.preset) &&
+              shown.files?.length
                 ? () => {
                     setPreset('sd')
                     type('')
@@ -1381,7 +1428,13 @@ function Create({ preset, prompt, type, setPreset }) {
           />
         ) : (
           <div className="centerintro blank">
-            <h2>{preset === 'cutout' ? 'Lift it out' : studio(page)[3]}</h2>
+            <h2>
+              {preset === 'enlarge'
+                ? 'Make it bigger'
+                : preset === 'cutout'
+                  ? 'Lift it out'
+                  : studio(page)[3]}
+            </h2>
             <p>
               {source
                 ? 'Add an image below to begin.'
@@ -1416,13 +1469,15 @@ function Create({ preset, prompt, type, setPreset }) {
             }}
           />
         )}
-        {(!source || preset === 'mesh' || preset === 'cutout') && (
+        {(!source || ['mesh', 'cutout', 'enlarge'].includes(preset)) && (
           <div className="flex1">
             {source ? (
               <p>
-                {preset === 'cutout'
-                  ? 'Works best with one clear subject. You get a PNG with a transparent background.'
-                  : 'Use one centered object on a plain background. Ultra removes the background for you.'}
+                {preset === 'enlarge'
+                  ? 'Adds detail and makes the picture four times as wide and tall.'
+                  : preset === 'cutout'
+                    ? 'Works best with one clear subject. You get a PNG with a transparent background.'
+                    : 'Use one centered object on a plain background. Ultra removes the background for you.'}
               </p>
             ) : (
               <textarea
@@ -1485,7 +1540,13 @@ function Create({ preset, prompt, type, setPreset }) {
           </button>
         ) : (
           <button className="btn primary big" disabled={!enabled} onClick={submit}>
-            {active(shown) ? 'Add to queue' : preset === 'cutout' ? 'Remove background' : 'Generate ' + noun}
+            {active(shown)
+              ? 'Add to queue'
+              : preset === 'cutout'
+                ? 'Remove background'
+                : preset === 'enlarge'
+                  ? 'Enlarge picture'
+                  : 'Generate ' + noun}
           </button>
         )}
       </div>
@@ -1647,7 +1708,7 @@ function Create({ preset, prompt, type, setPreset }) {
             />
           </label>
         ) : (
-          !['mesh', 'cutout'].includes(preset) && (
+          !['mesh', 'cutout', 'enlarge'].includes(preset) && (
             <details>
               <summary>
                 Exact settings <ChevronDown />

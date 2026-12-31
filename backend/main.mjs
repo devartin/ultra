@@ -15,6 +15,7 @@ import {
   globalShortcut,
 } from 'electron'
 import { join, basename, extname } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, lstat } from 'node:fs/promises'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -29,6 +30,7 @@ app.setName('Ultra')
 const root = process.env.ULTRA_TEST_ROOT || join(app.getPath('appData'), 'Ultra')
 app.setPath('userData', root)
 protocol.registerSchemesAsPrivileged([
+  { scheme: 'ultra-run', privileges: { standard: true, secure: true } },
   {
     scheme: 'ultra-media',
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
@@ -132,8 +134,26 @@ else
       if (service.settings().quick && !globalShortcut.register(quickKeys, showQuick))
         throw new Error('Another app already uses that shortcut, so Quick Ask is off.')
     }
+    const programs = new Map()
+    protocol.handle('ultra-run', (request) => {
+      const html = programs.get(new URL(request.url).hostname)
+      return new Response(html ?? 'Not found', {
+        status: html ? 200 : 404,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy':
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'",
+        },
+      })
+    })
     const handlers = {
       ...service.handlers,
+      runCode({ html }) {
+        const id = randomUUID()
+        programs.set(id, String(html).slice(0, 2e6))
+        if (programs.size > 24) programs.delete(programs.keys().next().value)
+        return 'ultra-run://' + id + '/'
+      },
       async settings(data) {
         await service.handlers.settings(data)
         if (typeof data.quick !== 'boolean') return
@@ -314,8 +334,22 @@ else
         throw new Error('Invalid request.')
       return handlers[method](data || {})
     })
-    session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(false))
-    session.defaultSession.setPermissionCheckHandler(() => false)
+    const ours = (contents) => !!win && !win.isDestroyed() && contents === win.webContents
+    session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) =>
+      callback(
+        ours(contents) &&
+          details.isMainFrame !== false &&
+          (permission === 'clipboard-sanitized-write' ||
+            (permission === 'media' && (details.mediaTypes || []).every((type) => type === 'audio'))),
+      ),
+    )
+    session.defaultSession.setPermissionCheckHandler(
+      (contents, permission, origin, details) =>
+        ours(contents) &&
+        details.isMainFrame !== false &&
+        (permission === 'clipboard-sanitized-write' ||
+          (permission === 'media' && details.mediaType === 'audio')),
+    )
     const visit = (page, opts) => () => {
       if (!win || win.isDestroyed()) return
       win.show()
@@ -371,7 +405,7 @@ else
           submenu: [
             visitItem('Home', 'home', 'Shift+CmdOrCtrl+H'),
             rule,
-            ...['Chat', 'Image', 'Video', '3D', 'Voice'].map((label, i) =>
+            ...['Chat', 'Image', 'Video', '3D', 'Voice', 'Listen'].map((label, i) =>
               visitItem(label, label.toLowerCase(), 'CmdOrCtrl+' + (i + 1)),
             ),
             rule,
@@ -433,6 +467,9 @@ else
       })
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       win.webContents.on('will-navigate', (event) => event.preventDefault())
+      win.webContents.on('will-frame-navigate', (event) => {
+        if (!event.isMainFrame && !event.url.startsWith('ultra-run:')) event.preventDefault()
+      })
       win.on('close', () => {
         try {
           writeFileSync(place, JSON.stringify(win.getNormalBounds()))

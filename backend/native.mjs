@@ -505,3 +505,43 @@ export async function diffusion({
     for (const file of [ref, veil, sketch]) if (file) await unlink(file).catch(() => {})
   }
 }
+
+export async function enlarge({ library, input, outputDir, signal, onProgress }) {
+  const model = fileFor(library, packs.find((p) => p.id === 'enlarge').files[0])
+  if (!model) throw new Error('Download Real-ESRGAN first. It is a small download.')
+  const source = join(outputDir, 'source' + extname(input.name))
+  await writeFile(source, input.data)
+  onProgress({ message: 'Adding detail…' })
+  const args = [
+    '-M',
+    'upscale',
+    '--upscale-model',
+    model.absolutePath,
+    '-i',
+    source,
+    '-o',
+    join(outputDir, 'enlarged.png'),
+  ]
+  const options = {
+    signal,
+    cwd: outputDir,
+    onLog(line) {
+      const step = [...line.matchAll(/(\d+)\s*\/\s*(\d+)\s*-/g)].at(-1)
+      if (step)
+        onProgress({ message: 'Adding detail…', progress: (Number(step[1]) / Number(step[2])) * 0.97 })
+    },
+  }
+  try {
+    const folder = await imageEngine()
+    await launch(join(vendor, folder, exe('sd-cli')), args, options).done.catch(async (error) => {
+      if (signal.aborted || mac || folder !== 'sd') throw error
+      chosen = 'sd-cpu'
+      await launch(join(vendor, chosen, exe('sd-cli')), args, options).done
+    })
+    if (!(await stat(join(outputDir, 'enlarged.png'))).size)
+      throw new Error('The engine did not create a file.')
+    return ['enlarged.png']
+  } finally {
+    await unlink(source).catch(() => {})
+  }
+}

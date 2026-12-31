@@ -1,7 +1,7 @@
 import { constants } from 'node:fs'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
-import { statfs, writeFile, readFile, lstat, cp } from 'node:fs/promises'
+import { statfs, writeFile, readFile, lstat, cp, rm } from 'node:fs/promises'
 import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Queue, active } from './queue.mjs'
@@ -16,12 +16,14 @@ import {
   stopSharing,
   documentRoom,
   complete,
+  enlarge,
   prepare,
   roomFor,
 } from './native.mjs'
 import { filesKey } from './tasks.mjs'
 import { worthKeeping } from './intent.mjs'
 import { createMemory } from './memory.mjs'
+import { inspectListen, paragraphs, setupListen, stopListening, subtitles, transcribe } from './listen.mjs'
 import { speak, systemVoices } from './voices.mjs'
 import { createDocuments, excerpt } from './documents.mjs'
 import { packs, key, isChat } from './catalog.mjs'
@@ -39,21 +41,26 @@ const url = (n) => 'http://127.0.0.1:' + port(n)
 function validate(d) {
   const presets = {
     chat: ['chat'],
-    image: ['sd', 'image', 'minimax', 'cutout', 'custom'],
+    image: ['sd', 'image', 'minimax', 'cutout', 'enlarge', 'custom'],
     video: ['wan', 'video', 'pan2', 'custom', '4d'],
     '3d': ['mesh', '3d', 'trellis', 'custom'],
     voice: ['system', 'zonos'],
+    listen: ['whisper'],
   }
   if (!Object.hasOwn(presets, d.mode) || !presets[d.mode].includes(d.preset))
     throw new Error('Choose a studio and model.')
   const prompt = String(d.prompt || '').trim()
-  if (!prompt && !['mesh', '3d', 'video', 'trellis', 'custom', '4d', 'cutout'].includes(d.preset))
+  if (
+    !prompt &&
+    !['mesh', '3d', 'video', 'trellis', 'custom', '4d', 'cutout', 'enlarge', 'whisper'].includes(d.preset)
+  )
     throw new Error('Enter a prompt first.')
   if (prompt.includes('\0') || prompt.length > 16000)
     throw new Error('Please shorten your text to 16,000 characters.')
   if (
     (d.preset === 'mesh' ||
       d.preset === 'cutout' ||
+      d.preset === 'enlarge' ||
       d.preset === 'trellis' ||
       d.preset === '3d' ||
       d.preset === 'video') &&
@@ -103,6 +110,7 @@ function validate(d) {
     if ([out.width, out.height].some((n) => n < 128 || n > 2048 || n % 16 !== 0))
       throw new Error('Choose dimensions between 128 and 2048 in steps of 16.')
   }
+  if (d.mode === 'listen') out.language = /^[a-z]{2,3}$/.test(d.language || '') ? d.language : ''
   if (d.preset === 'minimax') {
     out.ostris = d.ostris === true
     out.lcm = d.lcm === true
@@ -188,12 +196,13 @@ export function createService(root, notify) {
   const mesh = () => import('./mesh.mjs')
   const inspect = async () => {
     await readPrefs
-    const [library, zonos, meshState, engineState, disk] = await Promise.all([
+    const [library, zonos, meshState, engineState, disk, listen] = await Promise.all([
       hub.list(),
       inspectZonos(root),
       mesh().then((m) => m.inspectMesh(root)),
       engine().then((m) => m.inspectEngine(root)),
       statfs(root),
+      inspectListen(root),
     ])
     return {
       partial: await hub.partials(),
@@ -202,6 +211,7 @@ export function createService(root, notify) {
       library: library.map(({ absolutePath, ...f }) => f),
       jobs: queue.jobs,
       zonos,
+      listen,
       mesh: meshState,
       engine: engineState,
       settings,
@@ -280,6 +290,8 @@ export function createService(root, notify) {
         files: paths?.length === 1 ? basename(paths[0]) : String(repo).split('/').at(-1),
         mesh: 'TripoSR',
         zonos: 'ZONOS3-Mini',
+        listen: 'Whisper',
+
         engine: 'Workflow engine',
         start: 'Start workflow engine',
         extension: 'Install ' + extension,
@@ -297,6 +309,7 @@ export function createService(root, notify) {
         const args = { ...ctx, root, hub, port: settings.comfy, extension }
         if (id === 'mesh') await (await mesh()).setupMesh(args)
         else if (id === 'zonos') await setupZonos(args)
+        else if (id === 'listen') await setupListen(args)
         else if (id === 'rgb') await (await rgb()).setupRGB(args)
         else if (id === 'startRGB') await (await rgb()).startRGB(args)
         else if (id === 'engine') await (await engine()).setupEngine(args)
@@ -317,6 +330,16 @@ export function createService(root, notify) {
         }
       },
     )
+  }
+  const heard = /^\.(wav|mp3|m4a|flac|aiff?|ogg|opus|webm|mp4|mov|mkv|m4v|aac|wma|avi)$/
+  async function recording({ input, path }) {
+    const name = basename(String(input?.name || path || ''))
+    const ext = extname(name).toLowerCase()
+    if (!heard.test(ext)) throw new Error('Choose an audio or video file, such as MP3, WAV, M4A or MP4.')
+    if (input?.data?.byteLength) return { name, ext, data: Buffer.from(input.data) }
+    if (typeof path !== 'string' || !(await lstat(path).catch(() => null))?.isFile())
+      throw new Error('That recording could not be found.')
+    return { name, ext, path }
   }
   const talk = (jobs) =>
     jobs
@@ -402,7 +425,8 @@ export function createService(root, notify) {
       )
         throw new Error('Choose a source MP4 up to 100 MB.')
       input = { name: 'source.mp4', data: Buffer.from(d.input.data) }
-    } else input = attachment(d.input, mode === 'voice')
+    } else if (mode === 'listen') input = await recording(d)
+    else input = attachment(d.input, mode === 'voice')
     if (mode === 'voice' && input && !d.authorized) throw new Error('Confirm permission to use this voice.')
     const inChat = mode === 'image' && preset === 'sd' && d.inChat === true
     const thread =
@@ -435,7 +459,7 @@ export function createService(root, notify) {
         ? (d.images || []).slice(0, 4).map((p) => attachment(p))
         : []
     if (pictures.length) opts.images = pictures.map((p, i) => 'picture-' + (i + 1) + extname(p.name))
-    const title = (opts.asked || prompt).slice(0, 100) || basename(d.input?.name || 'Untitled')
+    const title = (opts.asked || prompt).slice(0, 100) || basename(input?.name || d.input?.name || 'Untitled')
     const id = queue.add({ ...opts, title, thread, hasInput: !!input }, async (ctx) => {
       const args = { ...opts, ...ctx, root, input, mask, library: await hub.list() }
       const turns = (skip) =>
@@ -458,7 +482,7 @@ export function createService(root, notify) {
         }
       }
 
-      if (mode !== 'chat' && preset !== 'system') await releaseChat()
+      if (!['chat', 'listen'].includes(mode) && preset !== 'system') await releaseChat()
       if (mode === 'chat') {
         const insights = []
         const stats = {}
@@ -511,8 +535,20 @@ export function createService(root, notify) {
           files: ['response.md'],
         }
       }
+      if (mode === 'listen') {
+        const name = 'source' + input.ext
+        const place = join(ctx.outputDir, name)
+        if (input.data) await writeFile(place, input.data)
+        else await cp(input.path, place, { mode: constants.COPYFILE_FICLONE })
+        const result = await transcribe({ root, path: place, language: opts.language, ...ctx })
+        if (!result.text) throw new Error('No speech was found in this recording.')
+        await writeFile(join(ctx.outputDir, 'transcript.txt'), paragraphs(result.parts))
+        await writeFile(join(ctx.outputDir, 'subtitles.srt'), subtitles(result.parts))
+        return { ...result, files: [name, 'transcript.txt', 'subtitles.srt'] }
+      }
       let files
-      if (preset === 'sd' || preset === 'wan') files = await diffusion(args)
+      if (preset === 'enlarge') files = await enlarge(args)
+      else if (preset === 'sd' || preset === 'wan') files = await diffusion(args)
       else if (preset === 'system') files = await speak(args)
       else if (preset === 'zonos') files = await runZonos(args)
       else if (preset === '4d')
@@ -569,6 +605,17 @@ export function createService(root, notify) {
     removeJobs: ({ ids }) => removeJobs(ids),
     addDocument: (file) => documents.add(file),
     addFact: ({ text }) => memory.add(text),
+    async dictate({ data }) {
+      if (!data?.byteLength || data.byteLength > 60 * 1024 ** 2)
+        throw new Error('That recording is too long. Use Listen instead.')
+      const place = join(root, 'outputs', 'dictation-' + randomUUID() + '.webm')
+      try {
+        await writeFile(place, Buffer.from(data), { mode: 0o600 })
+        return (await transcribe({ root, path: place, quick: true })).text
+      } finally {
+        await rm(place, { force: true })
+      }
+    },
     removeFact: ({ id }) => memory.remove(id),
     async prepare({ model }) {
       if (busy()) return false
@@ -686,6 +733,7 @@ export function createService(root, notify) {
     close() {
       queue.close()
       stopAll()
+      stopListening()
     },
   }
 }

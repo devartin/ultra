@@ -3,6 +3,7 @@ import React, { useMemo, useState, Suspense, lazy } from 'react'
 import {
   Box,
   Download,
+  Maximize2,
   FolderOpen,
   Paintbrush,
   RotateCw,
@@ -21,6 +22,7 @@ import {
   active,
   modes,
   More,
+  packList,
   ModelMark,
   creations,
   finished,
@@ -50,7 +52,7 @@ function Remove({ job }) {
   )
 }
 export function Result({ job, showPrompt = false, reusePrompt, change }) {
-  const { request, go, flash, state, confirm } = useApp()
+  const { request, go, flash, state, confirm, download } = useApp()
   const [index, select] = useState(0)
   const files = job.files || [],
     name = files[index] || files[0]
@@ -63,9 +65,13 @@ export function Result({ job, showPrompt = false, reusePrompt, change }) {
       const blob = await r.blob()
       if (blob.size > 20 * 1024 ** 2) throw Error('Select an image smaller than 20 MB.')
       go(mode, {
-        input: new File([blob], extra?.preset === 'cutout' ? job.title.slice(0, 60) + '.png' : name, {
-          type: blob.type,
-        }),
+        input: new File(
+          [blob],
+          ['cutout', 'enlarge'].includes(extra?.preset) ? job.title.slice(0, 60) + '.png' : name,
+          {
+            type: blob.type,
+          },
+        ),
         initial: '',
         ...extra,
       })
@@ -162,6 +168,16 @@ export function Result({ job, showPrompt = false, reusePrompt, change }) {
                   <Scissors /> Cut out
                 </button>
               )}
+              {picture && job.preset !== 'enlarge' && (
+                <button
+                  onClick={() => {
+                    const pack = packList(state).find((p) => p.id === 'enlarge')
+                    return pack.ready ? reuse('image', { preset: 'enlarge', run: true }) : download(pack)
+                  }}
+                >
+                  <Maximize2 /> Enlarge four times
+                </button>
+              )}
               {picture && (
                 <button onClick={() => reuse('3d')}>
                   <Box /> Make 3D
@@ -190,7 +206,7 @@ export function Result({ job, showPrompt = false, reusePrompt, change }) {
             </More>
             <span className="sub push">
               {when(job.created)}, took {Math.max(1, Math.round((job.ended - job.started) / 1000))}s
-              {!['mesh', 'system', '4d', 'cutout'].includes(job.preset) && ', seed ' + job.seed}
+              {!['mesh', 'system', '4d', 'cutout', 'enlarge'].includes(job.preset) && ', seed ' + job.seed}
             </span>
           </div>
         </>

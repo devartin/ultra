@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { createHub } from './hub.mjs'
 import { exe, inherited, windows } from './platform.mjs'
 
-const uv = join(import.meta.dirname, '../vendor/uv', exe('uv'))
+export const uv = join(import.meta.dirname, '../vendor/uv', exe('uv'))
 const requirements = join(import.meta.dirname, 'mesh/requirements.txt')
 const version = createHash('sha256').update(readFileSync(requirements)).digest('hex')
 const reconstruct = join(import.meta.dirname, 'mesh/reconstruct.py')
@@ -59,7 +59,7 @@ export async function inspectMesh(root) {
   return { ready, bytes }
 }
 
-function execute(command, args, { base, signal, input, onProgress }) {
+export function execute(command, args, { base, signal, input, onProgress }) {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const env = {

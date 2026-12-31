@@ -5,7 +5,7 @@
 # Ultra
 
 **A free AI studio that runs on your own computer.**<br>
-Say what you want in one box. Ultra writes it, draws it, films it, speaks it or builds it in 3D.<br>
+Say what you want in one box. Ultra writes it, draws it, films it, says it, hears it or builds it in 3D.<br>
 No account, no subscription, and nothing you type leaves your machine.
 
 [![Release](https://img.shields.io/github/v/release/devartin/ultra?color=151515&label=release)](https://github.com/devartin/ultra/releases/latest)
@@ -23,9 +23,9 @@ No account, no subscription, and nothing you type leaves your machine.
 
 | | Get it | Opening it the first time |
 | --- | --- | --- |
-| **macOS** 26 or later, Apple Silicon | [`Ultra-2.0.0-mac-arm64.dmg`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-mac-arm64.dmg) | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| **Windows** 10 or 11, 64-bit | [`Ultra-2.0.0-windows-x64-setup.exe`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-windows-x64-setup.exe) | If SmartScreen appears, choose **More info**, then **Run anyway**. |
-| **Linux** Ubuntu 24.04 or similar, 64-bit | [`.deb`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-linux-x64.deb) or [`.AppImage`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-linux-x64.AppImage) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you. |
+| **macOS** 26 or later, Apple Silicon | [`Ultra-2.1.0-mac-arm64.dmg`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-mac-arm64.dmg) | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| **Windows** 10 or 11, 64-bit | [`Ultra-2.1.0-windows-x64-setup.exe`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-windows-x64-setup.exe) | If SmartScreen appears, choose **More info**, then **Run anyway**. |
+| **Linux** Ubuntu 24.04 or similar, 64-bit | [`.deb`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-linux-x64.deb) or [`.AppImage`](https://github.com/devartin/ultra/releases/download/v2.1.0/Ultra-2.1.0-linux-x64.AppImage) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you. |
 
 The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and the Windows and Linux files are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
 
@@ -91,6 +91,15 @@ Compare up to four models side by side with their real speed. Share one with you
 | **Video** | [Wan 2.1 1.3B](https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged) | 6.8 GB |
 | **3D** | [TripoSR](docs/MESH.md), from a single photo | 520 MB |
 | **Voice** | Your system's voices, or [ZONOS3-Mini](docs/ZONOS.md) | 1.2 GB |
+| **Listen** | [Whisper small](https://huggingface.co/Systran/faster-whisper-small), in almost any language | 700 MB |
+
+### Talk, out loud
+
+Press **Talk** and have a conversation. Ultra listens, thinks and answers in speech, and you can interrupt whenever you like. The same engine takes dictation in any chat, and turns recordings, meetings and videos into text with timestamps and subtitles.
+
+### Run what it writes
+
+Ask for a web page, a chart or a small game, then press **Run it**. It opens right in the chat, sealed off from the internet and your files.
 
 ## Simple on top, busy underneath
 
@@ -110,7 +119,7 @@ You see one box. Behind it, Ultra:
 | --- | --- | --- |
 | **Memory** | 8 GB, with small models | 16 GB or more |
 | **Graphics** | None. Everything can run on the processor. | Apple Silicon, or a card with Vulkan drivers (NVIDIA, AMD or Intel) |
-| **Disk** | About 2 GB with the smallest chat model | 15 GB for all five studios |
+| **Disk** | About 2 GB with the smallest chat model | 16 GB for all six studios |
 
 Small models make mistakes. For better answers, open **Models → Recommended** and choose the largest one marked **Runs well**.
 
@@ -120,6 +129,7 @@ Video is slow. On an M2 Pro with 16 GB, [this one-second clip](docs/examples/sai
 
 - Prompts, files, chats and results stay in one folder on your computer.
 - There is no telemetry, and no account.
+- The microphone is used only while you dictate, record or talk, and sound is turned into text on your computer.
 - Ultra uses the network to search and download models, to install optional engines, and when you press **Check for updates**.
 - Sharing a model accepts connections from your own computer only, and needs your key.
 - Ultra downloads models from Hugging Face and verifies each file. Use models you trust, and check their licenses.
@@ -134,7 +144,7 @@ Use <kbd>Ctrl</kbd> in place of <kbd>⌘</kbd> on Windows and Linux.
 | --- | --- |
 | <kbd>⌘</kbd> <kbd>K</kbd> | Search everything |
 | <kbd>⌘</kbd> <kbd>N</kbd> | New chat |
-| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>5</kbd> | Chat, Image, Video, 3D, Voice |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>6</kbd> | Chat, Image, Video, 3D, Voice, Listen |
 | <kbd>⌘</kbd> <kbd>,</kbd> | Settings |
 | <kbd>⌥</kbd> <kbd>Space</kbd>, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Quick Ask from any app, once you turn it on in Settings |
 
@@ -168,7 +178,7 @@ More guides: [workflow engine](docs/ENGINE.md), [ComfyUI workflows](docs/COMFY.m
 
 ## Thanks
 
-Ultra stands on [llama.cpp](https://github.com/ggml-org/llama.cpp), [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), [ZONOS3-Mini](https://github.com/Zyphra/ZONOS3-Mini), [TripoSR](https://github.com/VAST-AI-Research/TripoSR), [ComfyUI](https://github.com/comfyanonymous/ComfyUI), [uv](https://github.com/astral-sh/uv), [Electron](https://www.electronjs.org), [React](https://react.dev), [three.js](https://threejs.org) and [Archivo](https://github.com/Omnibus-Type/Archivo).
+Ultra stands on [llama.cpp](https://github.com/ggml-org/llama.cpp), [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), [ZONOS3-Mini](https://github.com/Zyphra/ZONOS3-Mini), [TripoSR](https://github.com/VAST-AI-Research/TripoSR), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), [ComfyUI](https://github.com/comfyanonymous/ComfyUI), [uv](https://github.com/astral-sh/uv), [Electron](https://www.electronjs.org), [React](https://react.dev), [three.js](https://threejs.org) and [Archivo](https://github.com/Omnibus-Type/Archivo).
 
 ## License
 

@@ -2,6 +2,7 @@ import { machine } from './system'
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import {
   House,
+  Ear,
   Ellipsis,
   Activity,
   Boxes,
@@ -29,6 +30,7 @@ export const modes = [
   ['video', 'Video', Clapperboard, 'Set it moving'],
   ['3d', '3D', Box, 'Give it depth'],
   ['voice', 'Voice', AudioLines, 'Say it aloud'],
+  ['listen', 'Listen', Ear, 'Write it down'],
 ]
 export const pages = [
   ['home', 'Home', House],
@@ -101,12 +103,21 @@ export const packList = (s) =>
       ready: s.zonos.ready,
       repo: 'Zyphra/ZONOS3-Mini',
     },
+    {
+      id: 'listen',
+      name: 'Whisper',
+      mode: 'listen',
+      description: 'Turns speech into text',
+      bytes: s.listen.bytes,
+      ready: s.listen.ready,
+      repo: 'Systran/faster-whisper-small',
+    },
     ...packs.slice(3),
   ].map((p) => ({ ...p, ready: p.ready ?? installed(s.library, p) }))
 
 export const launchOptions = (p) => ({
-  preset: ['minimax', 'pan2', 'zonos'].includes(p.id) ? p.id : undefined,
-  model: p.files?.length === 1 ? key(p.files[0]) : undefined,
+  preset: ['minimax', 'pan2', 'zonos', 'enlarge'].includes(p.id) ? p.id : undefined,
+  model: p.files?.length === 1 && p.id !== 'enlarge' ? key(p.files[0]) : undefined,
 })
 export const modelName = (path) =>
   packs.find((p) => key(p.files[0]) === path)?.name || path?.split('/').at(-1)
@@ -206,7 +217,7 @@ export function Thumb({ job: j }) {
               <i key={i} style={{ height: v + '%' }} />
             ))}
         </div>
-      ) : j.mode === 'chat' || j.mode === 'voice' ? (
+      ) : ['chat', 'voice', 'listen'].includes(j.mode) ? (
         <p>
           {(j.text || j.prompt || '')
             .replace(/[#*_`>|]/g, '')

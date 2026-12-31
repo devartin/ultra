@@ -48,6 +48,8 @@ for (const file of [
   'backend/preload.cjs',
   'backend/mesh/reconstruct.py',
   'backend/mesh/cutout.py',
+  'backend/listen/listen.py',
+  'backend/listen/requirements.txt',
   'backend/mesh/requirements.txt',
   'backend/comfy-requirements.txt',
   'backend/zonos/bin/zonos3-cli',
@@ -78,6 +80,8 @@ function brand(bundle, executable, id, main = false) {
     Object.assign(fields, {
       CFBundleIconFile: 'Ultra.icns',
       LSMinimumSystemVersion: '26.0',
+      NSMicrophoneUsageDescription:
+        'Ultra listens when you dictate, record or talk. Sound stays on this Mac.',
       LSApplicationCategoryType: 'public.app-category.productivity',
     })
     if (values.ElectronAsarIntegrity) run('plutil', '-remove', 'ElectronAsarIntegrity', plist)
@@ -148,7 +152,7 @@ async function assemble(app) {
     recursive: true,
     filter: (file) => !basename(file).startsWith('.') && !/(\.map|pdf\.mjs)$/.test(file),
   })
-  for (const folder of ['backend', 'backend/mesh', 'worker']) {
+  for (const folder of ['backend', 'backend/mesh', 'backend/listen', 'worker']) {
     mkdirSync(join(payload, folder), { recursive: true })
     for (const file of readdirSync(join(root, folder))) {
       if (/^[\w-]+\.(mjs|cjs|py|json|txt|in)$/.test(file)) {

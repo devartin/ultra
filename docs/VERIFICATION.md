@@ -6,9 +6,9 @@ Offline tests run on macOS, Windows and Linux.
 
 ## Every release
 
-The Windows and Linux installers are installed on a clean machine without a graphics card. The [smoke test](../scripts/smoke.mjs) then uses the installed app to download a model, chat, answer from a PDF, speak with a system voice and ZONOS3-Mini, make an image, make a picture inside a chat, remove a background, build a 3D model, think before answering with Qwen3 4B, describe a photo with a vision model, and share a model with another program.
+The Mac, Windows and Linux installers are installed on clean machines. The [smoke test](../scripts/smoke.mjs) then uses the installed app to download a model, chat, answer from a PDF, speak with a system voice and ZONOS3-Mini, transcribe a recording, take dictation, hold a spoken conversation, enlarge a picture, run a page written by a model, make an image, make a picture inside a chat, remove a background, build a 3D model, think before answering with Qwen3 4B, describe a photo with a vision model, and share a model with another program.
 
-The Mac app is checked by hand on an M2 Pro with 16 GB.
+The Mac app is also checked by hand on an M2 Pro with 16 GB.
 
 ## Measured on an M2 Pro with 16 GB
 

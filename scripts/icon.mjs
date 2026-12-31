@@ -13,6 +13,7 @@ const gels = [
   ['#ffb5d3', '#ff6fa6'],
   ['#96e6b4', '#3fbd72'],
   ['#ffe880', '#ffc814'],
+  ['#d5c6ff', '#a086f5'],
 ]
 const card =
   'M' +
@@ -22,7 +23,7 @@ const card =
     return place(Math.cos(angle)) + ' ' + place(Math.sin(angle))
   }).join('L') +
   'Z'
-const strip = 824 / 5
+const strip = 824 / 6
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
 <defs>
 <radialGradient id="paper" cx=".5" cy=".06" r="1"><stop stop-color="#ffffff"/><stop offset=".55" stop-color="#e6e7e8"/><stop offset="1" stop-color="#b9bbbe"/></radialGradient>
@@ -42,7 +43,7 @@ ${gels.map(([a, b], i) => `<linearGradient id="g${i}" x2="0" y2="1"><stop stop-c
 <g>${gels.map((_, i) => `<rect x="${100 + i * strip}" y="742" width="${strip + 0.6}" height="190" fill="url(#g${i})"/>`).join('')}</g>
 <rect x="100" y="742" width="824" height="190" fill="url(#fall)"/>
 <rect x="100" y="741" width="824" height="3" fill="#fff" opacity=".75"/>
-${[1, 2, 3, 4].map((i) => `<rect x="${100 + i * strip - 1}" y="744" width="2" height="190" fill="#000" opacity=".09"/>`).join('')}
+${[1, 2, 3, 4, 5].map((i) => `<rect x="${100 + i * strip - 1}" y="744" width="2" height="190" fill="#000" opacity=".09"/>`).join('')}
 </g>
 <svg x="290" y="196" width="444" height="404" viewBox="0 0 44 40" overflow="visible" fill="none" stroke-width="6.3" stroke-linecap="round">
 <g stroke="#000" opacity=".32" transform="translate(0 2.6)" filter="url(#blur)">${mark}</g>

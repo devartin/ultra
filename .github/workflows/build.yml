@@ -38,6 +38,8 @@ jobs:
             name: windows
           - os: ubuntu-24.04
             name: linux
+          - os: macos-26
+            name: mac
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -68,6 +70,12 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq xvfb espeak-ng ./release/*.deb
           xvfb-run -a -s '-screen 0 1440x1000x24' node scripts/smoke.mjs /opt/Ultra/ultra --full --deep
+      - name: Install and test on Mac
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/ultra release/*.dmg
+          ditto /tmp/ultra/Ultra.app /Applications/Ultra.app
+          node scripts/smoke.mjs /Applications/Ultra.app/Contents/MacOS/Ultra --full --deep
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -77,6 +85,7 @@ jobs:
         with:
           name: ultra-${{ matrix.name }}
           path: |
+            release/*.dmg
             release/*.exe
             release/*.zip
             release/*.AppImage

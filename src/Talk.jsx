@@ -1,0 +1,183 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import { IconBtn, active, call, clean } from './shared'
+import { bytesOf, loudness, useRecorder } from './sound'
+
+const words = { listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', paused: 'Paused' }
+const plain = (text) => text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*_#`>|]/g, '')
+
+export default function Talk({ ask, halt, job, close }) {
+  const [phase, setPhase] = useState('listening'),
+    [said, hear] = useState(''),
+    [line, show] = useState({ text: '', at: 0 }),
+    [problem, warn] = useState('')
+  const letters = useRef(null),
+    trail = useRef([])
+  const talk = useRef({
+    alive: true,
+    phase: 'listening',
+    floor: 0.01,
+    heard: 0,
+    quiet: 0,
+    since: 0,
+    spoken: 0,
+    open: 0,
+    id: '',
+  })
+  const enter = (next) => {
+    talk.current.phase = next
+    setPhase(next)
+  }
+  const recorder = useRecorder((level) => {
+    const t = talk.current,
+      now = performance.now()
+    trail.current = [loudness(level), ...trail.current].slice(0, 90)
+    letters.current?.childNodes.forEach((letter, i) => {
+      const v = trail.current[i * 4] || 0
+      letter.style.fontWeight = 330 + v * 570
+      letter.style.fontStretch = 72 + v * 53 + '%'
+    })
+    if (t.phase !== 'listening') return
+    t.floor += (level - t.floor) * (level < t.floor ? 0.08 : 0.002)
+    if (level > Math.max(0.012, t.floor * 2.4)) {
+      t.heard ||= now
+      t.quiet = 0
+    } else if (t.heard) {
+      t.quiet ||= now
+      if (now - t.quiet > 950) finish()
+    } else if (now - t.since > 20000) listen()
+  })
+  async function listen() {
+    const t = talk.current
+    if (!t.alive) return
+    Object.assign(t, { heard: 0, quiet: 0, since: performance.now(), spoken: 0, open: 0, id: '' })
+    await recorder.stop()
+    if (!t.alive) return
+    try {
+      await recorder.start()
+      enter('listening')
+    } catch (e) {
+      warn(e.message)
+      enter('paused')
+    }
+  }
+  async function finish() {
+    const t = talk.current
+    const long = t.quiet - t.heard > 220
+    if (!long) return Object.assign(t, { heard: 0, quiet: 0 })
+    enter('thinking')
+    show({ text: '', at: 0 })
+    try {
+      const blob = await recorder.stop()
+      const text = await call('dictate', { data: await bytesOf(blob) })
+      if (!t.alive) return
+      if (!text) return listen()
+      hear(text)
+      t.id = await ask(text)
+      if (!t.id) listen()
+    } catch (e) {
+      warn(clean(e))
+      enter('paused')
+    }
+  }
+  function utter(text) {
+    const t = talk.current,
+      sentence = plain(text).trim()
+    if (!sentence) return
+    t.open++
+    const done = () => {
+      t.open--
+      if (t.alive && !t.open && t.over) listen()
+    }
+    if (!speechSynthesis.getVoices().length) {
+      enter('speaking')
+      show({ text: sentence, at: sentence.length })
+      return setTimeout(done, 700 + sentence.length * 45)
+    }
+    const speech = new SpeechSynthesisUtterance(sentence)
+    speech.onstart = () => {
+      enter('speaking')
+      show({ text: sentence, at: 0 })
+    }
+    speech.onboundary = (e) => show({ text: sentence, at: e.charIndex + (e.charLength || 4) })
+    speech.onend = speech.onerror = done
+    speechSynthesis.speak(speech)
+  }
+  useEffect(() => {
+    const t = talk.current
+    if (!t.id || job?.id !== t.id) return
+    const text = job.text || '',
+      over = !active(job)
+    t.over = over
+    const fresh = text.slice(t.spoken)
+    const ready = over ? fresh : fresh.match(/^[\s\S]*[.!?\n](?=\s|$)/)?.[0] || ''
+    if (ready.trim()) {
+      t.spoken += ready.length
+      for (const sentence of ready.match(/[^.!?\n]+[.!?]*\s*/g) || []) utter(sentence)
+    } else if (over && !t.open) {
+      if (job.status === 'failed') {
+        warn(job.message)
+        enter('paused')
+      } else listen()
+    }
+  }, [job?.id, job?.text, job?.status])
+  function interrupt() {
+    warn('')
+    talk.current.over = false
+    speechSynthesis.cancel()
+    if (job && active(job)) halt()
+    listen()
+  }
+  useEffect(() => {
+    listen()
+    const keys = (e) => {
+      if (e.key === 'Escape') close()
+      if (e.key === ' ') {
+        e.preventDefault()
+        interrupt()
+      }
+    }
+    window.addEventListener('keydown', keys)
+    return () => {
+      talk.current.alive = false
+      speechSynthesis.cancel()
+      window.removeEventListener('keydown', keys)
+    }
+  }, [])
+  return (
+    <div
+      className={'conversation slab is-' + phase}
+      data-gel={phase === 'speaking' ? 'chat' : 'listen'}
+      role="dialog"
+      aria-label="Talk"
+    >
+      <IconBtn label="End conversation" onClick={close}>
+        <X />
+      </IconBtn>
+      <button className="speaker" aria-live="polite" onClick={interrupt}>
+        <span className="word" ref={letters} key={words[phase]} aria-label={words[phase]}>
+          {[...words[phase]].map((letter, i) => (
+            <span key={i} aria-hidden="true" style={{ '--i': i }}>
+              {letter}
+            </span>
+          ))}
+        </span>
+      </button>
+      <div className="caption">
+        {problem ? (
+          <p>{problem}</p>
+        ) : phase === 'speaking' && line.text ? (
+          <p>
+            <b>{line.text.slice(0, line.at)}</b>
+            <span>{line.text.slice(line.at)}</span>
+          </p>
+        ) : (
+          <p>{phase === 'thinking' ? said : phase === 'listening' ? 'Say something, then pause.' : ''}</p>
+        )}
+      </div>
+      <span className="sub">
+        Press space to interrupt, and escape to finish. Everything stays on your computer.
+      </span>
+    </div>
+  )
+}
