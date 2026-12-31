@@ -106,10 +106,24 @@ export async function waitReady(url, process, signal, max = 180000) {
 }
 
 const idle = 5 * 60_000
-const context = totalmem() >= 12e9 ? 8192 : 4096
-let warm
+let warm, loading
+export function contextFor(file, memory = totalmem()) {
+  const best =
+    memory >= 30e9 && file.size < 9e9
+      ? 32768
+      : memory >= 15e9 && file.size < 3.5e9
+        ? 16384
+        : memory >= 12e9
+          ? 8192
+          : 4096
+  return Math.min(best, file.context || best)
+}
+export const roomFor = (file, limit, system = '') =>
+  Math.max(2000, (contextFor(file) - limit - 256) * 3 - system.length)
 const alive = (w) => w && w.runtime.child.exitCode === null && !w.runtime.child.signalCode
 export async function releaseChat() {
+  if (loading) await loading.catch(() => {})
+
   const current = warm
   warm = undefined
   if (!current) return
@@ -122,7 +136,7 @@ async function llama(file, { projector, port, token, cors }, signal) {
   const runtime = launch(
     join(vendor, 'llama', exe('llama-server')),
     [
-      ...['--model', file.absolutePath, '--ctx-size', String(context), '--parallel', '1'],
+      ...['--model', file.absolutePath, '--ctx-size', String(contextFor(file)), '--parallel', '1'],
       ...['--host', '127.0.0.1', '--port', String(port), '--offline', '--no-webui'],
       ...['--alias', cors ? file.path.split('/').at(-1) : 'ultra', '--no-warmup'],
       ...(projector ? ['--mmproj', projector.absolutePath] : []),
@@ -159,14 +173,70 @@ async function chatServer(file, projector, signal, onProgress) {
   const fits = (s) =>
     alive(s) && s.path === file.absolutePath && (!projector || s.projector === projector.absolutePath)
   if (fits(shared)) return shared
+  if (loading) {
+    onProgress({ message: 'Loading the model…' })
+    await loading.catch(() => {})
+  }
   if (fits(warm)) {
     clearTimeout(warm.timer)
     return warm
   }
   await releaseChat()
   onProgress({ message: 'Loading the model…' })
-  const port = await privatePort()
-  return (warm = await llama(file, { projector, port, token: randomBytes(32).toString('hex') }, signal))
+  const start = privatePort().then((port) =>
+    llama(file, { projector, port, token: randomBytes(32).toString('hex') }, signal),
+  )
+  loading = start
+  try {
+    warm = await start
+    return warm
+  } finally {
+    if (loading === start) loading = undefined
+  }
+}
+function rest(server) {
+  if (warm !== server) return
+  clearTimeout(server.timer)
+  server.timer = setTimeout(releaseChat, idle)
+  server.timer.unref()
+}
+export async function prepare(file) {
+  rest(await chatServer(file, undefined, undefined, () => {}))
+}
+export async function complete({
+  file,
+  messages,
+  schema,
+  maxTokens = 400,
+  temperature = 0.3,
+  signal,
+  onProgress = () => {},
+}) {
+  const server = await chatServer(file, undefined, signal, onProgress)
+  try {
+    const response = await fetch(server.origin + '/v1/chat/completions', {
+      method: 'POST',
+      signal,
+      redirect: 'error',
+      headers: { Authorization: 'Bearer ' + server.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'ultra',
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+        chat_template_kwargs: { enable_thinking: false },
+        ...(schema
+          ? { response_format: { type: 'json_schema', json_schema: { name: 'reply', strict: true, schema } } }
+          : {}),
+      }),
+    })
+    const data = await response.json()
+    if (!response.ok) throw new Error(data.error?.message || 'The chat model could not help with that.')
+    const text = data.choices?.[0]?.message?.content?.trim() || ''
+    return schema ? JSON.parse(text) : text
+  } finally {
+    rest(server)
+  }
 }
 
 export function compose({ messages, prompt, system, passages = [], images = [], room }) {
@@ -200,7 +270,7 @@ export function compose({ messages, prompt, system, passages = [], images = [], 
   )
 }
 
-export const documentRoom = context === 8192 ? 9000 : 3500
+export const documentRoom = totalmem() >= 12e9 ? 9000 : 3500
 
 export async function readReply(body, { insights, onUpdate }) {
   const reply = { text: '', thinking: '', speed: undefined }
@@ -254,7 +324,7 @@ export async function chat({
   const file = library.find((f) => key(f) === model && isChat(f))
   if (!file) throw new Error('Choose a downloaded GGUF chat model.')
 
-  const limit = think ? Math.min(context / 2, maxTokens + 2048) : maxTokens
+  const limit = think ? Math.min(contextFor(file) / 2, maxTokens + 2048) : maxTokens
   const pictures = images.length > 0 || messages.some((m) => m.images?.length)
   const projector = pictures ? eyes(library, model) : undefined
   if (images.length && !projector)
@@ -270,7 +340,7 @@ export async function chat({
       system,
       passages,
       images,
-      room: Math.max(2000, (context - limit - 256) * 3 - (system?.length || 0)),
+      room: roomFor(file, limit, system),
     })
     const res = await fetch(origin + '/v1/chat/completions', {
       method: 'POST',
@@ -303,11 +373,7 @@ export async function chat({
       )
     return text
   } finally {
-    if (warm === server) {
-      clearTimeout(server.timer)
-      server.timer = setTimeout(releaseChat, idle)
-      server.timer.unref()
-    }
+    rest(server)
   }
 }
 let chosen = mac ? 'sd' : ''
@@ -335,6 +401,7 @@ export async function diffusion({
   frames,
   fps,
   input,
+  mask,
   outputDir,
   signal,
   onProgress,
@@ -392,11 +459,19 @@ export async function diffusion({
     if (file.repo === 'Comfy-Org/stable-diffusion-v1-5-archive')
       args.push('--sampling-method', 'dpm++2m', '--scheduler', 'karras')
   }
-  let ref
+  let ref, veil
+  const sketch = join(outputDir, video ? 'preview.webp' : 'preview.png')
+  args.push('--preview', 'proj', '--preview-path', sketch, '--preview-interval', '1')
+
   if (input && !video) {
     ref = join(outputDir, 'source' + extname(input.name))
     await writeFile(ref, input.data)
-    args.push('-i', ref, '--strength', '0.65')
+    args.push('-i', ref, '--strength', mask ? '0.92' : '0.65')
+    if (mask) {
+      veil = join(outputDir, 'mask.png')
+      await writeFile(veil, mask.data)
+      args.push('--mask', veil)
+    }
   }
   onProgress({ message: 'Loading the model…' })
   try {
@@ -409,6 +484,7 @@ export async function diffusion({
           onProgress({
             message: 'Sampling · ' + step[1] + ' of ' + step[2],
             progress: (Number(step[1]) / Number(step[2])) * 0.95,
+            preview: Number(step[1]),
           })
         else if (/sample completed in/i.test(line)) onProgress({ message: 'Decoding…' })
       },
@@ -426,6 +502,6 @@ export async function diffusion({
     if (!(await stat(join(outputDir, out))).size) throw new Error('The engine did not create a file.')
     return [out]
   } finally {
-    if (ref) await unlink(ref).catch(() => {})
+    for (const file of [ref, veil, sketch]) if (file) await unlink(file).catch(() => {})
   }
 }

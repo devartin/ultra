@@ -150,16 +150,12 @@ for (const [folder, [repo, tag, license], asset, sum] of engines) {
   console.log(folder + ' ready')
 }
 if (process.platform === 'win32') {
-  const base = 'C:/Program Files/Microsoft Visual Studio/2022'
-  const runtime = existsSync(base)
-    ? files(base).filter(
-        (f) =>
-          /\\x64\\Microsoft\.VC\d+\.(CRT|OpenMP)$/.test(f.parentPath) && !/onecore|debug/i.test(f.parentPath),
-      )
-    : []
-  for (const file of runtime)
+  const system = join(process.env.SystemRoot || 'C:/Windows', 'System32')
+  const runtime = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll']
+  for (const name of runtime) {
+    if (!existsSync(join(system, name))) throw new Error('Install the Visual C++ runtime before packaging.')
     for (const folder of ['llama', 'sd', 'sd-cpu'])
-      if (/^(msvcp140|vcruntime140|vcomp140|concrt140).*\.dll$/i.test(file.name))
-        copyFileSync(join(file.parentPath, file.name), join(root, 'vendor', folder, file.name))
-  console.log(runtime.length ? 'C++ runtime included' : 'C++ runtime not found')
+      copyFileSync(join(system, name), join(root, 'vendor', folder, name))
+  }
+  console.log('C++ runtime included')
 }

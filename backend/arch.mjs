@@ -23,6 +23,18 @@ export function supports(arch) {
   return engine.includes('\0' + arch + '\0')
 }
 
+export async function ggufContext(file, arch) {
+  const handle = await open(file, 'r')
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(262144), 0, 262144, 0)
+    const name = arch + '.context_length'
+    const at = buffer.subarray(0, bytesRead).indexOf(name)
+    if (!arch || at < 0 || at + name.length + 8 > bytesRead) return 0
+    return buffer.readUInt32LE(at + name.length) === 4 ? buffer.readUInt32LE(at + name.length + 4) : 0
+  } finally {
+    await handle.close()
+  }
+}
 export async function ggufArch(file) {
   const handle = await open(file, 'r')
   try {

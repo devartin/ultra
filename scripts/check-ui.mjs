@@ -175,6 +175,7 @@ try {
     await end(100000)
     await page.locator('.preview').evaluate((img) => img.decode())
     await snap('image')
+    await btn('More').first().click()
     await btn('Make 3D').click()
     await page.getByText('image.png', { exact: true }).waitFor()
     await go('Library')

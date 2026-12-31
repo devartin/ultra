@@ -1,13 +1,15 @@
 import { mac, machine } from './system'
 import React, { useLayoutEffect, useMemo, memo, useRef, useState, useEffect } from 'react'
 import Markdown from 'react-markdown'
-import gfm from 'remark-gfm'
 import {
   ArrowUp,
   Plus,
   Copy,
   Trash2,
   Paperclip,
+  ArrowDown,
+  Pencil,
+  WandSparkles,
   Volume2,
   FileText,
   Check,
@@ -35,7 +37,7 @@ import {
   IconBtn,
   Status,
   modelName,
-  creations,
+  talks,
   finished,
   progressNote,
   useKept,
@@ -48,7 +50,10 @@ import {
   call,
   ModelMark,
 } from './shared'
-import { Glider, Wave, blocks, morph, rehypeWords, useFlow, useFollow } from './motion'
+import { Glider, Wave, blocks, morph, reduced, rehypeWords, useFlow, useFollow } from './motion'
+import { useRich } from './rich'
+import Paint from './Paint'
+import { route } from '../backend/intent.mjs'
 import { key, isChat, isImage, eyes } from '../backend/catalog.mjs'
 import { EngineButton } from './Manage'
 import { Result } from './Results'
@@ -135,8 +140,11 @@ function Tokens({ rows }) {
 function Code({ children }) {
   const { flash } = useApp()
   const box = useRef(null)
+  const language = children?.props?.className?.match(/language-([\w+#-]+)/)?.[1]
   return (
     <div className="code">
+      {language && <span className="language">{language}</span>}
+
       <IconBtn
         label="Copy code"
         onClick={async () => {
@@ -151,19 +159,23 @@ function Code({ children }) {
   )
 }
 const markdown = { img: () => null, a: ({ children }) => <span>{children}</span>, pre: Code }
-const plugins = [gfm]
 
-const Prose = memo(({ text }) => (
-  <Markdown remarkPlugins={plugins} components={markdown}>
-    {text}
-  </Markdown>
-))
-const words = [rehypeWords]
-const Piece = memo(({ text }) => (
-  <Markdown remarkPlugins={plugins} rehypePlugins={words} components={markdown}>
-    {text}
-  </Markdown>
-))
+const Prose = memo(({ text }) => {
+  const rich = useRich(text)
+  return (
+    <Markdown remarkPlugins={rich.remark} rehypePlugins={rich.rehype} components={markdown}>
+      {rich.text}
+    </Markdown>
+  )
+})
+const Piece = memo(({ text }) => {
+  const rich = useRich(text, rehypeWords)
+  return (
+    <Markdown remarkPlugins={rich.remark} rehypePlugins={rich.rehype} components={markdown}>
+      {rich.text}
+    </Markdown>
+  )
+})
 export function Reply({ text, live }) {
   const flow = useFlow(text, live)
   if (flow.settled) return <Prose text={text} />
@@ -236,6 +248,44 @@ function Speak({ text }) {
     </IconBtn>
   )
 }
+function speakNow(text) {
+  speechSynthesis.cancel()
+  speechSynthesis.speak(
+    new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_#`>|]/g, '')),
+  )
+}
+function Revise({ text, save, close }) {
+  const [value, set] = useState(text)
+  return (
+    <div className="revise slab" data-gel="chat">
+      <textarea
+        autoFocus
+        aria-label="Edit message"
+        value={value}
+        onChange={(e) => set(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') close()
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          save(value)
+        }}
+      />
+      <div className="row">
+        <span className="sub">The original conversation stays as it is.</span>
+        <button className="btn push" onClick={close}>
+          Cancel
+        </button>
+        <button
+          className="btn primary"
+          disabled={!value.trim() || value.trim() === text}
+          onClick={() => save(value)}
+        >
+          Send again
+        </button>
+      </div>
+    </div>
+  )
+}
 function RoleEditor({ role, save, close }) {
   const [name, setName] = useState(role.name),
     [text, setText] = useState(role.text)
@@ -305,10 +355,10 @@ function Chat() {
     [editing, edit] = useState(null),
     [advanced, toggle] = useState(opts.preset === 'tokens'),
     [inspectTokens, inspect] = useState(opts.preset === 'tokens')
-  const jobs = state.jobs
-    .filter((j) => j.mode === 'chat' && ((thread && j.thread === thread) || j.id === submitted))
-    .reverse()
-  const { view, log, stick } = useFollow()
+  const jobs = state.jobs.filter((j) => (thread && j.thread === thread) || j.id === submitted).reverse()
+  const { view, log, stick, away, latest: jump } = useFollow()
+  const [literal, answerInWords] = useState(false),
+    [revising, revise] = useState(null)
   const latest = jobs.at(-1),
     waiting = active(latest)
   useLayoutEffect(() => {
@@ -318,10 +368,22 @@ function Chat() {
     () => remember({ model, temperature, maxTokens, system, think }),
     [model, temperature, maxTokens, system, think],
   )
-  const conversations = useMemo(() => creations(state.jobs.filter((j) => j.mode === 'chat')), [state.jobs])
+  const conversations = useMemo(() => talks(state.jobs), [state.jobs])
   useEffect(() => {
     if (opts.run && opts.initial) send(opts.initial)
   }, [])
+  const painters = state.library.filter(isImage).map(key)
+  const plan = useMemo(() => {
+    const found = literal || pics.length || revising ? { mode: 'chat' } : route(draft)
+    return found.mode === 'image' && !painters.length ? { ...found, missing: true } : found
+  }, [draft, literal, pics.length, painters.length, revising])
+  const gel = plan.missing ? 'chat' : plan.mode
+  useEffect(() => {
+    if (!draft) answerInWords(false)
+  }, [!draft])
+  useEffect(() => {
+    if (model && !waiting) call('prepare', { model })
+  }, [model])
   const sees = !!eyes(state.library, model)
   const attached = docs ?? latest?.documents ?? []
   const roles = [...assistants, ...own]
@@ -347,6 +409,33 @@ function Chat() {
       }
     }
   }
+  async function resend(job, text) {
+    revise(null)
+    if (!text.trim() || waiting) return
+    const next = await request('fork', { id: job.id })
+    if (next === false) return
+    stick.current = true
+    select(typeof next === 'string' ? next : '')
+    const id = await request('generate', {
+      ...options,
+      thread: typeof next === 'string' ? next : '',
+      prompt: text.trim(),
+      documents: job.documents,
+    })
+    if (id) update(id)
+  }
+  const transcript = () =>
+    jobs
+      .map(
+        (j) =>
+          '**You**\n\n' +
+          (j.asked || j.prompt) +
+          '\n\n**' +
+          (j.mode === 'chat' ? modelName(j.model) : 'Ultra') +
+          '**\n\n' +
+          (j.text || '_Made a picture: ' + j.prompt + '_'),
+      )
+      .join('\n\n---\n\n')
   async function again(job) {
     if (waiting || !models.length) return
     stick.current = true
@@ -368,6 +457,32 @@ function Chat() {
   async function send(text = draft) {
     if (!text.trim() || waiting || !models.length) return
     stick.current = true
+    const last = jobs.findLast((j) => j.text)
+    if (text === draft && ['video', '3d', 'voice'].includes(plan.mode)) {
+      set('')
+      if (plan.mode === 'voice' && plan.refers && last) return speakNow(last.text)
+      return go(plan.mode, { initial: plan.subject, run: true })
+    }
+    if (text === draft && gel === 'image') {
+      const id = await request('generate', {
+        mode: 'image',
+        preset: 'sd',
+        inChat: true,
+        asked: text,
+        prompt: plan.subject,
+        refers: plan.refers,
+        model: painters[0],
+        chatModel: model,
+        thread,
+        steps: 16,
+        ...(/xl|illustrious|pony|noob/i.test(painters[0]) ? { width: 1024, height: 1024 } : {}),
+      })
+      if (id) {
+        update(id)
+        set('')
+      }
+      return
+    }
     const id = await request('generate', {
       ...options,
       prompt: text,
@@ -428,6 +543,19 @@ function Chat() {
                   </option>
                 ))}
               </select>
+            )}
+            {jobs.length > 0 && !waiting && (
+              <IconBtn
+                label="Save conversation"
+                onClick={() =>
+                  request('saveText', {
+                    name: jobs[0].title.slice(0, 60),
+                    text: '# ' + jobs[0].title + '\n\n' + transcript(),
+                  })
+                }
+              >
+                <Download />
+              </IconBtn>
             )}
             {jobs.length > 0 && !waiting && (
               <IconBtn
@@ -549,107 +677,141 @@ function Chat() {
                       ))}
                     </div>
                   )}
-                  <div className="bubble selectable">{j.prompt}</div>
-                  <span className="sub">{modelName(j.model)}</span>
-                  {j.thinking && (
-                    <details className="thinking selectable">
-                      <summary>
-                        {active(j) && !j.text ? 'Follow its thinking' : 'How it got there'} <ChevronDown />
-                      </summary>
-                      <p>{j.thinking}</p>
-                    </details>
-                  )}
-                  <div className="prose selectable">
-                    <Reply text={j.text || ''} live={active(j)} />
-                  </div>
-                  {j.sources?.length > 0 && !active(j) && (
-                    <details className="sources">
-                      <summary>
-                        {j.sources.length === 1 ? '1 passage used' : j.sources.length + ' passages used'}{' '}
-                        <ChevronDown />
-                      </summary>
-                      <ol>
-                        {j.sources.map((s, n) => (
-                          <li key={n} className="selectable">
-                            <b>
-                              {s.name}
-                              {s.page > 0 && ', page ' + s.page}
-                            </b>
-                            <p>{s.text}</p>
-                          </li>
-                        ))}
-                      </ol>
-                    </details>
-                  )}
-                  {j.insights?.length > 0 && <Tokens rows={j.insights} />}
-                  {!finished(j) ? (
-                    <>
-                      {active(j) ? (
-                        !j.text && <Wave text={progressNote(j, state.jobs).replace('…', '')} />
-                      ) : (
-                        <Status job={j} />
+                  {revising === j.id ? (
+                    <Revise text={j.prompt} save={(text) => resend(j, text)} close={() => revise(null)} />
+                  ) : (
+                    <div className="said">
+                      {j.mode === 'chat' && !active(j) && !waiting && (
+                        <IconBtn label="Edit message" onClick={() => revise(j.id)}>
+                          <Pencil />
+                        </IconBtn>
                       )}
-                      {!active(j) && j === latest && (
-                        <button className="btn" onClick={() => again(j)}>
-                          <RotateCcw />
-                          Try again
-                        </button>
+                      <div className="bubble selectable">{j.asked || j.prompt}</div>
+                    </div>
+                  )}
+                  {j.remembered && (
+                    <button className="kept" onClick={() => go('settings')}>
+                      <Check /> Remembered for next time
+                    </button>
+                  )}
+                  {j.mode !== 'chat' ? (
+                    <div className="made">
+                      <Result job={j} />
+                    </div>
+                  ) : (
+                    <>
+                      <span className="sub">{modelName(j.model)}</span>
+                      {j.thinking && (
+                        <details className="thinking selectable">
+                          <summary>
+                            {active(j) && !j.text ? 'Follow its thinking' : 'How it got there'}{' '}
+                            <ChevronDown />
+                          </summary>
+                          <p>{j.thinking}</p>
+                        </details>
+                      )}
+                      <div className="prose selectable">
+                        <Reply text={j.text || ''} live={active(j)} />
+                      </div>
+                      {j.sources?.length > 0 && !active(j) && (
+                        <details className="sources">
+                          <summary>
+                            {j.sources.length === 1 ? '1 passage used' : j.sources.length + ' passages used'}{' '}
+                            <ChevronDown />
+                          </summary>
+                          <ol>
+                            {j.sources.map((s, n) => (
+                              <li key={n} className="selectable">
+                                <b>
+                                  {s.name}
+                                  {s.page > 0 && ', page ' + s.page}
+                                </b>
+                                <p>{s.text}</p>
+                              </li>
+                            ))}
+                          </ol>
+                        </details>
+                      )}
+                      {j.insights?.length > 0 && <Tokens rows={j.insights} />}
+                      {!finished(j) ? (
+                        <>
+                          {active(j) ? (
+                            !j.text && <Wave text={progressNote(j, state.jobs).replace('…', '')} />
+                          ) : (
+                            <Status job={j} />
+                          )}
+                          {!active(j) && j === latest && (
+                            <button className="btn" onClick={() => again(j)}>
+                              <RotateCcw />
+                              Try again
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <div className="row">
+                          {j === latest && (
+                            <IconBtn label="Regenerate answer" onClick={() => again(j)}>
+                              <RotateCcw />
+                            </IconBtn>
+                          )}
+                          <CopyBtn text={j.text} />
+                          <Speak text={j.text} />
+                          <IconBtn
+                            label="Send to Voice"
+                            onClick={() =>
+                              go('voice', {
+                                initial: j.text,
+                                preset: state.zonos.ready && j.text.length <= 1000 ? 'zonos' : 'system',
+                              })
+                            }
+                          >
+                            <AudioLines />
+                          </IconBtn>
+                          {j.files?.length > 0 && (
+                            <IconBtn
+                              label="Export Markdown"
+                              onClick={() => request('save', { id: j.id, name: j.files[0] })}
+                            >
+                              <Download />
+                            </IconBtn>
+                          )}
+                          <IconBtn
+                            label="Delete exchange"
+                            onClick={() =>
+                              confirm(
+                                'Delete exchange?',
+                                'The prompt and its answer will be removed from this conversation.',
+                                () => request('removeJob', { id: j.id }),
+                              )
+                            }
+                          >
+                            <Trash2 />
+                          </IconBtn>
+                          {j.status === 'cancelled' ? (
+                            <span className="sub push">Stopped early</span>
+                          ) : (
+                            j.speed > 0 && <span className="sub push">{j.speed.toFixed(0)} tokens/s</span>
+                          )}
+                        </div>
                       )}
                     </>
-                  ) : (
-                    <div className="row">
-                      {j === latest && (
-                        <IconBtn label="Regenerate answer" onClick={() => again(j)}>
-                          <RotateCcw />
-                        </IconBtn>
-                      )}
-                      <CopyBtn text={j.text} />
-                      <Speak text={j.text} />
-                      <IconBtn
-                        label="Send to Voice"
-                        onClick={() =>
-                          go('voice', {
-                            initial: j.text,
-                            preset: state.zonos.ready && j.text.length <= 1000 ? 'zonos' : 'system',
-                          })
-                        }
-                      >
-                        <AudioLines />
-                      </IconBtn>
-                      {j.files?.length > 0 && (
-                        <IconBtn
-                          label="Export Markdown"
-                          onClick={() => request('save', { id: j.id, name: j.files[0] })}
-                        >
-                          <Download />
-                        </IconBtn>
-                      )}
-                      <IconBtn
-                        label="Delete exchange"
-                        onClick={() =>
-                          confirm(
-                            'Delete exchange?',
-                            'The prompt and its answer will be removed from this conversation.',
-                            () => request('removeJob', { id: j.id }),
-                          )
-                        }
-                      >
-                        <Trash2 />
-                      </IconBtn>
-                      {j.status === 'cancelled' ? (
-                        <span className="sub push">Stopped early</span>
-                      ) : (
-                        j.speed > 0 && <span className="sub push">{j.speed.toFixed(0)} tokens/s</span>
-                      )}
-                    </div>
                   )}
                 </div>
               ))
             )}
           </div>
         </div>
+        <button
+          className={'jump ' + (away ? 'shown' : '')}
+          tabIndex={away ? 0 : -1}
+          aria-hidden={!away}
+          onClick={jump}
+        >
+          <ArrowDown /> {waiting ? 'Follow the answer' : 'Latest'}
+        </button>
         <div
           className="composer slab"
+          data-gel={gel}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
@@ -700,7 +862,9 @@ function Chat() {
               aria-label="Message"
               value={draft}
               onChange={(e) => set(e.target.value)}
-              placeholder="Message your local model…"
+              placeholder={
+                jobs.length ? 'Reply, or ask for a picture' : 'Ask anything, or describe a picture'
+              }
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
@@ -708,6 +872,29 @@ function Chat() {
                 }
               }}
             />
+            {plan.mode !== 'chat' && (
+              <div className="plan">
+                <b>
+                  {plan.missing
+                    ? 'Pictures need an image model'
+                    : {
+                        image: 'Makes a picture',
+                        video: 'Opens Video',
+                        '3d': 'Opens 3D',
+                        voice: 'Reads it aloud',
+                      }[plan.mode]}
+                </b>
+                {plan.missing ? (
+                  <button className="inline" onClick={() => go('image')}>
+                    Get one
+                  </button>
+                ) : (
+                  <button className="inline" onClick={() => answerInWords(true)}>
+                    Answer in words instead
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           {waiting ? (
             <button
@@ -993,7 +1180,7 @@ const sizes = {
   small: { Square: [512, 512], Tall: [512, 768], Wide: [768, 512] },
   large: { Square: [1024, 1024], Tall: [832, 1216], Wide: [1216, 832] },
 }
-function Create({ preset, prompt, type }) {
+function Create({ preset, prompt, type, setPreset }) {
   const { page, opts, state, go, request, flash } = useApp()
   const [negative, setNegative] = useKept(preset + '.negative', undefined, ''),
     [chosen, setConfig] = useKept(preset + '.config', undefined, initial[preset] || {})
@@ -1107,6 +1294,42 @@ function Create({ preset, prompt, type }) {
     })
   }
 
+  const [painting, paint] = useState(null),
+    [strokes, setStrokes] = useState(0),
+    [polishing, setPolishing] = useState(false),
+    [plainer, setPlainer] = useState('')
+  const easel = useRef(null)
+  const thinker = state.library.find(isChat)
+  async function repaint() {
+    const parts = await easel.current.read()
+    const id = await request('generate', {
+      mode: 'image',
+      preset: 'sd',
+      prompt,
+      negative,
+      model,
+      steps: Math.max(20, config.steps),
+      guidance: config.guidance,
+      seed: -1,
+      ...parts,
+    })
+    if (!id) return
+    paint(null)
+    setStrokes(0)
+    select(id)
+  }
+  async function polish() {
+    setPolishing(true)
+    const better = await request('polish', { prompt, kind: page, model: saved.model })
+    if (typeof better !== 'string') return setPolishing(false)
+    setPlainer(prompt)
+    const words = reduced() ? [better] : better.split(/(?<=\s)/)
+    for (let n = 1; n <= words.length; n++) {
+      type(words.slice(0, n).join(''))
+      await new Promise((done) => setTimeout(done, 24))
+    }
+    setPolishing(false)
+  }
   const past = state.jobs
     .filter((j) => j.mode === page && (active(j) || (j.status === 'done' && j.files?.length)))
     .slice(0, 30)
@@ -1131,8 +1354,27 @@ function Create({ preset, prompt, type }) {
       <div className="canvas">
         {need && !job ? (
           <Setup id={pack.id} />
+        ) : painting ? (
+          <Paint
+            ref={easel}
+            src={painting}
+            onChange={setStrokes}
+            close={() => {
+              paint(null)
+              setStrokes(0)
+            }}
+          />
         ) : shown ? (
           <Result
+            change={
+              page === 'image' && available.length > 0 && shown.preset !== 'cutout' && shown.files?.length
+                ? () => {
+                    setPreset('sd')
+                    type('')
+                    paint(media(shown))
+                  }
+                : undefined
+            }
             job={shown}
             key={shown.id}
             reusePrompt={!source && shown.prompt ? () => type(shown.prompt) : undefined}
@@ -1164,7 +1406,7 @@ function Create({ preset, prompt, type }) {
         </div>
       )}
       <div className={'composer slab ' + (source ? 'source' : '')} style={{ gridRow: 3 }}>
-        {attach && (
+        {attach && !painting && (
           <Upload
             audio={zonos}
             input={input}
@@ -1193,10 +1435,15 @@ function Create({ preset, prompt, type }) {
                   if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
                   if (isVoice ? !e.metaKey : e.shiftKey) return
                   e.preventDefault()
-                  if (enabled) submit()
+                  if (painting) strokes && prompt.trim() && repaint()
+                  else if (enabled) submit()
                 }}
                 placeholder={
-                  isVoice ? 'Enter the text to read aloud…' : examples[page] || 'Describe the result…'
+                  painting
+                    ? 'What should be there instead?'
+                    : isVoice
+                      ? 'Enter the text to read aloud…'
+                      : examples[page] || 'Describe the result…'
                 }
               />
             )}
@@ -1206,16 +1453,41 @@ function Create({ preset, prompt, type }) {
                 have permission to use this voice.
               </label>
             )}
-            {!source && !prompt && examples[page] && (
+            {!source && !isVoice && !painting && prompt.trim() && thinker && (
+              <div className="row">
+                <button className="inline" disabled={polishing} onClick={polish}>
+                  <WandSparkles className={polishing ? 'conjure' : ''} />
+                  {polishing ? 'Adding detail' : 'Add detail'}
+                </button>
+                {plainer && plainer !== prompt && !polishing && (
+                  <button
+                    className="inline"
+                    onClick={() => {
+                      type(plainer)
+                      setPlainer('')
+                    }}
+                  >
+                    Undo
+                  </button>
+                )}
+              </div>
+            )}
+            {!source && !painting && !prompt && examples[page] && (
               <button className="inline self" onClick={() => type(examples[page])}>
                 Try an example
               </button>
             )}
           </div>
         )}
-        <button className="btn primary big" disabled={!enabled} onClick={submit}>
-          {active(shown) ? 'Add to queue' : preset === 'cutout' ? 'Remove background' : 'Generate ' + noun}
-        </button>
+        {painting ? (
+          <button className="btn primary big" disabled={!strokes || !prompt.trim()} onClick={repaint}>
+            Change it
+          </button>
+        ) : (
+          <button className="btn primary big" disabled={!enabled} onClick={submit}>
+            {active(shown) ? 'Add to queue' : preset === 'cutout' ? 'Remove background' : 'Generate ' + noun}
+          </button>
+        )}
       </div>
       <div className="controls stack">
         {external && (
@@ -1454,7 +1726,11 @@ export default function Studio() {
           ))}
         </select>
       </Header>
-      {preset === '4d' ? <FourD /> : <Create key={preset} preset={preset} prompt={prompt} type={type} />}
+      {preset === '4d' ? (
+        <FourD />
+      ) : (
+        <Create key={preset} preset={preset} prompt={prompt} type={type} setPreset={setPreset} />
+      )}
     </>
   )
 }

@@ -5,7 +5,8 @@
 # Ultra
 
 **A free AI studio that runs on your own computer.**<br>
-Chat, images, video, speech and 3D. No account, no subscription, and nothing you type leaves your machine.
+Say what you want in one box. Ultra writes it, draws it, films it, speaks it or builds it in 3D.<br>
+No account, no subscription, and nothing you type leaves your machine.
 
 [![Release](https://img.shields.io/github/v/release/devartin/ultra?color=151515&label=release)](https://github.com/devartin/ultra/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/devartin/ultra/build.yml?branch=main&color=151515&label=build)](https://github.com/devartin/ultra/actions/workflows/build.yml)
@@ -14,7 +15,7 @@ Chat, images, video, speech and 3D. No account, no subscription, and nothing you
 
 [**Download**](#download) &nbsp;&nbsp; [What it does](#what-it-does) &nbsp;&nbsp; [What you need](#what-you-need) &nbsp;&nbsp; [Privacy](#privacy) &nbsp;&nbsp; [Build it yourself](#build-it-yourself)
 
-<img src="docs/media/hero.webp" width="960" alt="Choosing a studio, describing a lighthouse at dusk, and watching the image sharpen from blocks of light into a finished picture">
+<img src="docs/media/hero.webp" width="960" alt="Typing a request on Home. The panel turns from blue to orange as Ultra works out that you want a picture, then the picture takes shape.">
 
 </div>
 
@@ -22,13 +23,13 @@ Chat, images, video, speech and 3D. No account, no subscription, and nothing you
 
 | | Get it | Opening it the first time |
 | --- | --- | --- |
-| **macOS** 26 or later, Apple Silicon | [`Ultra-1.5.0-mac-arm64.dmg`](https://github.com/devartin/ultra/releases/download/v1.5.0/Ultra-1.5.0-mac-arm64.dmg) | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| **Windows** 10 or 11, 64-bit | [`Ultra-1.5.0-windows-x64-setup.exe`](https://github.com/devartin/ultra/releases/download/v1.5.0/Ultra-1.5.0-windows-x64-setup.exe) | If SmartScreen appears, choose **More info**, then **Run anyway**. |
-| **Linux** Ubuntu 24.04 or similar, 64-bit | [`.deb`](https://github.com/devartin/ultra/releases/download/v1.5.0/Ultra-1.5.0-linux-x64.deb) or [`.AppImage`](https://github.com/devartin/ultra/releases/download/v1.5.0/Ultra-1.5.0-linux-x64.AppImage) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you. |
+| **macOS** 26 or later, Apple Silicon | [`Ultra-2.0.0-mac-arm64.dmg`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-mac-arm64.dmg) | Drag Ultra to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| **Windows** 10 or 11, 64-bit | [`Ultra-2.0.0-windows-x64-setup.exe`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-windows-x64-setup.exe) | If SmartScreen appears, choose **More info**, then **Run anyway**. |
+| **Linux** Ubuntu 24.04 or similar, 64-bit | [`.deb`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-linux-x64.deb) or [`.AppImage`](https://github.com/devartin/ultra/releases/download/v2.0.0/Ultra-2.0.0-linux-x64.AppImage) | Prefer the `.deb` on Ubuntu and Debian. It sets up the sandbox for you. |
 
 The apps are not signed with a paid developer certificate, which is why your system asks. Every release lists SHA-256 checksums, and the Windows and Linux files are built in public by [GitHub Actions](https://github.com/devartin/ultra/actions/workflows/build.yml).
 
-Then pick a studio, choose **Get** to download its model once, and start. After that it works offline.
+On first launch, tap the studios you want and press one button. After that, everything works offline.
 
 ## What it does
 
@@ -36,13 +37,13 @@ Then pick a studio, choose **Get** to download its model once, and start. After 
 <tr>
 <td width="50%" valign="top">
 
-### Talk it through
+### One conversation for everything
 
-Chat with open models, and add PDFs, Word files or notes. Answers list the passages they came from. Choose a role such as writer, coder or tutor, or write your own.
+Ask a question, then say "draw it". The box changes colour to show what you will get, and the picture appears in the chat. Add PDFs, Word files or notes, and see which passages each answer used.
 
 </td>
 <td width="50%">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/chat-dark.webp"><img src="docs/media/chat.webp" alt="A chat answering from an attached field guide, with the source passage open below the answer"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/chat-dark.webp"><img src="docs/media/chat.webp" alt="A chat with a picture made inside the conversation"></picture>
 </td>
 </tr>
 <tr>
@@ -51,9 +52,9 @@ Chat with open models, and add PDFs, Word files or notes. Answers list the passa
 </td>
 <td width="50%" valign="top">
 
-### Picture it
+### Watch it take shape
 
-Describe a scene, remix a photo, make up to four at once, or lift a subject off its background. Send any result straight to 3D.
+See the real picture form as it is made. Then paint over any part to change it, remix it, cut out the subject, or turn it into 3D.
 
 </td>
 </tr>
@@ -77,7 +78,7 @@ Search Hugging Face by task. Ultra shows how much memory each chat model needs, 
 
 ### Do more with it
 
-Compare up to four models side by side with their real speed. Or share a model with your editor and scripts through a private, OpenAI-compatible address on your own machine.
+Compare up to four models side by side with their real speed. Share one with your editor and scripts through a private, OpenAI-compatible address. Or press a shortcut in any app to ask Ultra from there.
 
 </td>
 </tr>
@@ -85,11 +86,23 @@ Compare up to four models side by side with their real speed. Or share a model w
 
 | Studio | Starts with | Download |
 | --- | --- | ---: |
-| **Chat** | [Qwen2.5 1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF), or a larger model such as Qwen3 8B | 1.1 GB |
+| **Chat** | [Qwen3 4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF), or [Qwen2.5 1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) with less than 16 GB of memory | 2.5 or 1.1 GB |
 | **Image** | [Stable Diffusion 1.5](https://huggingface.co/Comfy-Org/stable-diffusion-v1-5-archive), plus most single-file SD and SDXL checkpoints | 2.1 GB |
 | **Video** | [Wan 2.1 1.3B](https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged) | 6.8 GB |
 | **3D** | [TripoSR](docs/MESH.md), from a single photo | 520 MB |
 | **Voice** | Your system's voices, or [ZONOS3-Mini](docs/ZONOS.md) | 1.2 GB |
+
+## Simple on top, busy underneath
+
+You see one box. Behind it, Ultra:
+
+- **Works out what you want** as you type, on your computer, and always lets you overrule it.
+- **Starts loading the model** when you arrive, so the first words come quickly.
+- **Keeps long conversations in mind** by taking its own notes when they outgrow the model's memory.
+- **Remembers what you ask it to**, in a list you can read and edit in Settings.
+- **Fills in what "it" means.** "Now paint it in winter" uses the conversation to write the full description.
+- **Branches when you edit.** Changing an earlier message starts a new version and leaves the original alone.
+- **Shares memory between engines**, so a chat model steps aside when a picture needs the room.
 
 ## What you need
 
@@ -123,6 +136,7 @@ Use <kbd>Ctrl</kbd> in place of <kbd>⌘</kbd> on Windows and Linux.
 | <kbd>⌘</kbd> <kbd>N</kbd> | New chat |
 | <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>5</kbd> | Chat, Image, Video, 3D, Voice |
 | <kbd>⌘</kbd> <kbd>,</kbd> | Settings |
+| <kbd>⌥</kbd> <kbd>Space</kbd>, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Quick Ask from any app, once you turn it on in Settings |
 
 ## Build it yourself
 

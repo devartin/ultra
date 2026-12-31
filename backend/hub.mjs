@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { constants, createReadStream } from 'node:fs'
 import { lstat, mkdir, open, readdir, rename, statfs, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { ggufArch, supports } from './arch.mjs'
+import { ggufArch, ggufContext, supports } from './arch.mjs'
 import { isImage } from './catalog.mjs'
 import { taskFor, sorts, parameters } from './tasks.mjs'
 
@@ -348,8 +348,13 @@ export function createHub(dataRoot) {
           const row = { repo, path, size: info.size, absolutePath }
           if (/\.gguf$/i.test(path)) {
             const id = absolutePath + info.size + info.mtimeMs
-            if (!headers.has(id)) headers.set(id, await ggufArch(absolutePath).catch(() => ''))
-            const known = supports(headers.get(id))
+            if (!headers.has(id)) {
+              const arch = await ggufArch(absolutePath).catch(() => '')
+              headers.set(id, { arch, context: await ggufContext(absolutePath, arch).catch(() => 0) })
+            }
+            const { arch, context } = headers.get(id)
+            if (context) row.context = context
+            const known = supports(arch)
             if (known !== null) row.chat = known
           }
           results.push(row)

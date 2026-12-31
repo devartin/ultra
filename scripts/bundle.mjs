@@ -1,3 +1,4 @@
+import { readdirSync, unlinkSync } from 'node:fs'
 import { build } from 'esbuild'
 
 await build({
@@ -15,3 +16,6 @@ await build({
   },
   logLevel: 'error',
 })
+
+for (const file of readdirSync('dist/assets'))
+  if (/^KaTeX.*\.(ttf|woff)$/.test(file)) unlinkSync('dist/assets/' + file)

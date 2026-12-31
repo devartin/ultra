@@ -101,6 +101,10 @@ export class Queue {
       this.run()
     }
   }
+  adopt(jobs) {
+    this.jobs.unshift(...jobs)
+    this.publish()
+  }
   cancel(id) {
     const job = this.jobs.find((j) => j.id === id)
     if (!job || !active(job)) return

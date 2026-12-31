@@ -166,6 +166,7 @@ export function useFollow() {
   const view = useRef(null),
     log = useRef(null),
     stick = useRef(true)
+  const [away, setAway] = useState(false)
   useEffect(() => {
     const el = view.current
     let frame,
@@ -182,6 +183,7 @@ export function useFollow() {
       if (el.scrollTop < top - 2) stick.current = false
       if (el.scrollHeight - el.scrollTop - el.clientHeight < 24) stick.current = true
       top = el.scrollTop
+      setAway(!stick.current && el.scrollHeight - el.scrollTop - el.clientHeight > 160)
     }
     el.scrollTop = el.scrollHeight
     const observer = new ResizeObserver(glide)
@@ -193,7 +195,11 @@ export function useFollow() {
       el.removeEventListener('scroll', track)
     }
   }, [])
-  return { view, log, stick }
+  const latest = () => {
+    stick.current = true
+    view.current.scrollTo({ top: view.current.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' })
+  }
+  return { view, log, stick, away, latest }
 }
 
 const light = {
@@ -310,11 +316,21 @@ function paintSolid(g, c, t, p, color, ink) {
 }
 const painters = { image: paintBlocks, video: paintBlocks, '3d': paintSolid, voice: paintVoice }
 
-export function Developing({ mode, progress, width = 1, height = 1 }) {
+export function Developing({ mode, progress, width = 1, height = 1, preview }) {
   const ref = useRef(null),
     goal = useRef(progress)
   goal.current = progress
   const framed = mode === 'image' || mode === 'video'
+  const seen = useRef({ now: null, before: null, at: 0 })
+  useEffect(() => {
+    if (!preview || !framed) return
+    const image = new Image()
+    image.onload = () => {
+      seen.current = { now: image, before: seen.current.now, at: performance.now() }
+    }
+    image.src = preview
+  }, [preview])
+
   useEffect(() => {
     const c = ref.current,
       g = c.getContext('2d'),
@@ -327,9 +343,36 @@ export function Developing({ mode, progress, width = 1, height = 1 }) {
     let frame,
       last = 0,
       p = goal.current
+    const field = framed ? document.createElement('canvas') : c
+    if (framed) Object.assign(field.dataset, { w: width, h: height })
+    const brush = framed ? field.getContext('2d') : g
+    const grain = document.createElement('canvas'),
+      dots = grain.getContext('2d')
+    const cells = [12, 20, 34, 56, 92, 150, 256]
+    const mosaic = (image, n, alpha) => {
+      grain.width = n
+      grain.height = Math.max(1, Math.round((n * height) / width))
+      dots.drawImage(image, 0, 0, grain.width, grain.height)
+      g.globalAlpha = alpha
+      g.drawImage(grain, 0, 0, c.width, c.height)
+      g.globalAlpha = 1
+    }
     const draw = (now) => {
       p += (goal.current - p) * 0.07
-      paint(g, c, now / 1000, p, light[mode] || light.image, hex)
+      const { now: image, before, at } = seen.current
+      const arrived = image ? Math.min(1, (performance.now() - at) / 480) : 0
+      if (!image || (!before && arrived < 1))
+        paint(brush, field, now / 1000, p, light[mode] || light.image, hex)
+      if (!framed) return
+      if (c.width !== 512) Object.assign(c, { width: 512, height: Math.round((512 * height) / width) })
+      g.imageSmoothingEnabled = false
+      if (!image || (!before && arrived < 1)) g.drawImage(field, 0, 0, c.width, c.height)
+      if (!image) return
+      const depth = Math.max(0, Math.min(cells.length - 1.001, (p - 0.06) * 1.1 * (cells.length - 1)))
+      const level = Math.floor(depth)
+      if (before) mosaic(before, cells[level], 1)
+      mosaic(image, cells[level], arrived)
+      mosaic(image, cells[level + 1], arrived * (depth - level) ** 2)
     }
     draw(2600)
     if (reduced()) return

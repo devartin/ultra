@@ -1,6 +1,16 @@
-import { machine, folders } from './system'
+import { folders, machine } from './system'
 import React, { useMemo, useState, Suspense, lazy } from 'react'
-import { FolderOpen, Trash2, Download, RotateCw } from 'lucide-react'
+import {
+  Box,
+  Download,
+  FolderOpen,
+  Paintbrush,
+  RotateCw,
+  Scissors,
+  Shuffle,
+  TextCursorInput,
+  Trash2,
+} from 'lucide-react'
 import {
   Header,
   useApp,
@@ -10,6 +20,7 @@ import {
   IconBtn,
   active,
   modes,
+  More,
   ModelMark,
   creations,
   finished,
@@ -38,12 +49,13 @@ function Remove({ job }) {
     </IconBtn>
   )
 }
-export function Result({ job, showPrompt = false, reusePrompt }) {
-  const { request, go, flash, state } = useApp()
+export function Result({ job, showPrompt = false, reusePrompt, change }) {
+  const { request, go, flash, state, confirm } = useApp()
   const [index, select] = useState(0)
   const files = job.files || [],
     name = files[index] || files[0]
   const p = { id: job.id, name }
+  const picture = job.mode === 'image' && /\.(png|jpe?g|webp)$/i.test(name)
   async function reuse(mode, extra) {
     try {
       const r = await fetch(media(job, name))
@@ -66,7 +78,17 @@ export function Result({ job, showPrompt = false, reusePrompt }) {
       {showPrompt && <p className="selectable">{job.prompt || job.title}</p>}
       {active(job) ? (
         <div className="developing">
-          <Developing mode={job.mode} progress={job.progress} width={job.width} height={job.height} />
+          <Developing
+            mode={job.mode}
+            progress={job.progress}
+            width={job.width}
+            height={job.height}
+            preview={
+              job.preview
+                ? media(job, job.mode === 'video' ? 'preview.webp' : 'preview.png') + '?' + job.preview
+                : undefined
+            }
+          />
           <div className="row">
             {job.progress > 0 && <Percent value={job.progress} />}
 
@@ -122,34 +144,54 @@ export function Result({ job, showPrompt = false, reusePrompt }) {
               <Download />
               Export {name?.split('.').at(-1).toUpperCase()}
             </button>{' '}
-            {job.mode === 'image' && /\.(png|jpe?g|webp)$/i.test(name) && (
-              <>
-                <button className="btn" onClick={() => reuse('image', { preset: 'sd', initial: job.prompt })}>
-                  Remix
-                </button>
-                <button className="btn" onClick={() => reuse('3d')}>
-                  Make 3D
-                </button>
-                {job.preset !== 'cutout' && (
-                  <button className="btn" onClick={() => reuse('image', { preset: 'cutout', run: true })}>
-                    Cut out
-                  </button>
-                )}
-              </>
-            )}
-            {reusePrompt && (
-              <button className="btn" onClick={reusePrompt}>
-                Reuse prompt
+            {change && (
+              <button className="btn" onClick={change}>
+                <Paintbrush />
+                Change part
               </button>
             )}
-            <IconBtn label={`Show in ${folders}`} onClick={() => request('reveal', p)}>
-              <FolderOpen />
-            </IconBtn>
+            {picture && (
+              <button className="btn" onClick={() => reuse('image', { preset: 'sd', initial: job.prompt })}>
+                <Shuffle />
+                Remix
+              </button>
+            )}
+            <More>
+              {picture && job.preset !== 'cutout' && (
+                <button onClick={() => reuse('image', { preset: 'cutout', run: true })}>
+                  <Scissors /> Cut out
+                </button>
+              )}
+              {picture && (
+                <button onClick={() => reuse('3d')}>
+                  <Box /> Make 3D
+                </button>
+              )}
+              {reusePrompt && (
+                <button onClick={reusePrompt}>
+                  <TextCursorInput /> Reuse prompt
+                </button>
+              )}
+              <button onClick={() => request('reveal', p)}>
+                <FolderOpen /> Show in {folders}
+              </button>
+              <button
+                className="error"
+                onClick={() =>
+                  confirm(
+                    'Delete this item?',
+                    'This deletes the saved prompt and its local output from Ultra.',
+                    () => request('removeJob', { id: job.id }),
+                  )
+                }
+              >
+                <Trash2 /> Delete
+              </button>
+            </More>
             <span className="sub push">
               {when(job.created)}, took {Math.max(1, Math.round((job.ended - job.started) / 1000))}s
               {!['mesh', 'system', '4d', 'cutout'].includes(job.preset) && ', seed ' + job.seed}
             </span>
-            <Remove job={job} />
           </div>
         </>
       )}

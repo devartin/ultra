@@ -22,7 +22,7 @@ export const packs = [
     ['city96/umt5-xxl-encoder-gguf', 'umt5-xxl-encoder-Q4_K_M.gguf', 3655145312],
     [wan, 'split_files/vae/wan_2.1_vae.safetensors', 253815318],
   ]),
-  pack('qwen3-4b', 'chat', 'Qwen3 4B', 'Stronger everyday chat and coding', [
+  pack('qwen3-4b', 'chat', 'Qwen3 4B', 'The best balance of quality and speed', [
     ['Qwen/Qwen3-4B-GGUF', 'Qwen3-4B-Q4_K_M.gguf', 2497280256],
   ]),
   pack('qwen3-8b', 'chat', 'Qwen3 8B', 'Best chat quality for 16 GB Macs', [

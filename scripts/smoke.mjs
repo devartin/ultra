@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 
 const [program, ...flags] = process.argv.slice(2)
 const full = flags.includes('--full')
+const deep = flags.includes('--deep')
 const place = resolve('output/smoke')
 const root = join(place, 'profile-' + Date.now())
 mkdirSync(root, { recursive: true })
@@ -37,8 +38,14 @@ async function step(name, action) {
     note = 'ok    ' + name + ' ' + ((await action()) ?? '')
   } catch (error) {
     const failed = (await jobs().catch(() => [])).find((j) => j.status === 'failed')
+    const shown = await page.locator('.toast.error').allInnerTexts()
     note =
-      'FAIL  ' + name + ' ' + String(error.message).split('\n')[0] + (failed ? ' | ' + failed.message : '')
+      'FAIL  ' +
+      name +
+      ' ' +
+      String(error.message).split('\n')[0] +
+      (failed ? ' | ' + failed.message : '') +
+      (shown.length ? ' | ' + shown.join(' ') : '')
     problems.push(note)
   }
   console.log(note + ' (' + ((Date.now() - started) / 1000).toFixed(1) + 's)')
@@ -77,6 +84,11 @@ await step('home', async () =>
     return system.cpu + ', ' + voices.length + ' system voices'
   }),
 )
+await step('first run', async () => {
+  const kits = await page.locator('.kit').allInnerTexts()
+  if (kits.length !== 5) throw new Error('Expected five studios to choose from')
+  return (await page.locator('.welcome .primary').innerText()).replace(/\s+/g, ' ')
+})
 await step('model download', async () => {
   await go('Models')
   await page.getByLabel('Search models').fill('https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF')
@@ -131,16 +143,43 @@ if (full) {
     await go('Image')
     await page.waitForTimeout(500)
     await page.locator('.controls summary').click()
-    const [width, height, steps] = [0, 1, 2].map((n) => page.locator('.numbers input').nth(n))
-    await width.fill('256')
-    await height.fill('256')
-    await steps.fill('4')
+    for (const [name, value] of Object.entries({ Width: '256', Height: '256', Steps: '4' }))
+      await page.locator('.numbers').getByLabel(name, { exact: true }).fill(value)
     await page.locator('.composer textarea').fill('A red apple on a table')
     await button('Generate image').click()
     await page.locator('.canvas .preview').waitFor({ timeout: 900000 })
     await page.waitForTimeout(1500)
     const { started, ended } = (await jobs())[0]
     return 'made in ' + Math.round((ended - started) / 1000) + 's'
+  })
+  await step('picture in a chat', async () => {
+    await go('Chat')
+    await button('New chat').click()
+    await page.waitForTimeout(500)
+    await page.locator('.composer textarea').fill('draw a yellow star')
+    await page.locator('.plan b').waitFor()
+    await page.evaluate(async () => {
+      const { library, jobs } = await window.ultra.call('inspect')
+      const pick = (test) => {
+        const file = library.find(test)
+        return file.repo + '/' + file.path
+      }
+      await window.ultra.call('generate', {
+        mode: 'image',
+        preset: 'sd',
+        inChat: true,
+        asked: 'draw a yellow star',
+        prompt: 'a yellow star',
+        width: 256,
+        height: 256,
+        steps: 4,
+        model: pick((f) => /emaonly/.test(f.path)),
+        thread: jobs.find((j) => j.mode === 'chat').thread,
+      })
+    })
+    await idle(900000)
+    const job = (await jobs())[0]
+    if (job.status !== 'done' || !job.thread) throw new Error(job.message)
   })
   await step('natural voice', async () => {
     await go('Voice')
@@ -167,6 +206,59 @@ if (full) {
     await button('Generate 3D model').click()
     await page.locator('.meshbox').waitFor({ timeout: 600000 })
     await page.waitForTimeout(2500)
+  })
+}
+if (deep) {
+  const ready = async (data) => {
+    await page.evaluate((data) => window.ultra.call('setup', data), data)
+    await idle(1500000)
+    const job = (await jobs()).find((j) => j.mode === 'setup')
+    if (job.status !== 'done') throw new Error(job.message)
+  }
+  const talk = (data) =>
+    page.evaluate(async (data) => {
+      const id = await window.ultra.call('generate', {
+        mode: 'chat',
+        preset: 'chat',
+        maxTokens: 700,
+        ...data,
+      })
+      return id
+    }, data)
+  await step('thinking model', async () => {
+    await ready({ id: 'qwen3-4b' })
+    const model = 'Qwen/Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf'
+    await talk({ model, think: true, prompt: 'What is 17 + 25? Reply with the number only.' })
+    await idle(1200000)
+    const [thought] = await jobs()
+    if (thought.status !== 'done' || !thought.thinking || !/42/.test(thought.text))
+      throw new Error(thought.message + ' ' + thought.text + ' thinking: ' + !!thought.thinking)
+    await talk({ model, prompt: 'Name the capital of Italy. One word.' })
+    await idle(600000)
+    const [plain] = await jobs()
+    if (!/rome/i.test(plain.text) || plain.thinking) throw new Error(plain.message + ' ' + plain.text)
+    return 'thought for ' + thought.thinking.length + ' characters, ' + Math.round(plain.speed) + ' tokens/s'
+  })
+  await step('model that sees', async () => {
+    const repo = 'ggml-org/SmolVLM-500M-Instruct-GGUF'
+    await ready({
+      id: 'files',
+      repo,
+      paths: ['SmolVLM-500M-Instruct-Q8_0.gguf', 'mmproj-SmolVLM-500M-Instruct-Q8_0.gguf'],
+    })
+    await go('Chat')
+    await button('New chat').click()
+    await page.waitForTimeout(500)
+    await page.getByLabel('Chat model').selectOption(repo + '/SmolVLM-500M-Instruct-Q8_0.gguf')
+    await page.getByLabel('Add documents').setInputFiles(resolve('docs/examples/cube.png'))
+    await page.locator('.clip img').waitFor()
+    await page.locator('.composer textarea').fill('What shape and colour is this object?')
+    await page.keyboard.press('Enter')
+    await idle(900000)
+    const [seen] = await jobs()
+    if (seen.status !== 'done' || !seen.images?.length) throw new Error(seen.message)
+    await page.waitForTimeout(900)
+    return JSON.stringify(seen.text.slice(0, 160))
   })
 }
 await step('share a model', async () => {

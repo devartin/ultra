@@ -12,6 +12,7 @@ import {
   powerSaveBlocker,
   nativeTheme,
   screen,
+  globalShortcut,
 } from 'electron'
 import { join, basename, extname } from 'node:path'
 import { copyFile, mkdir, lstat } from 'node:fs/promises'
@@ -68,6 +69,8 @@ else
     const service = createService(root, (jobs, changed) => {
       if (!win || win.isDestroyed()) return
       win.webContents.send('jobs', jobs, changed)
+      if (quick && !quick.isDestroyed()) quick.webContents.send('jobs', jobs, changed)
+
       if (changed) track(jobs)
       else if (jobs[0].progress) win.setProgressBar(jobs[0].progress)
     })
@@ -86,8 +89,92 @@ else
         return new Response('Output not found', { status: 404 })
       }
     })
+    let quick
+    const quickKeys = mac ? 'Alt+Space' : 'Control+Shift+Space'
+    function showQuick() {
+      if (!quick || quick.isDestroyed()) {
+        quick = new BrowserWindow({
+          width: 680,
+          height: 130,
+          frame: false,
+          transparent: true,
+          resizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          skipTaskbar: true,
+          show: false,
+          title: 'Quick Ask',
+          ...(mac ? { type: 'panel' } : {}),
+          webPreferences: {
+            preload: join(import.meta.dirname, 'preload.cjs'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        })
+        quick.setAlwaysOnTop(true, 'floating')
+        quick.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        quick.webContents.on('will-navigate', (event) => event.preventDefault())
+        quick.on('blur', () => quick.hide())
+        quick.loadFile(index, { hash: 'quick' })
+      }
+      if (quick.isVisible()) return quick.hide()
+      const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+      quick.setPosition(
+        Math.round(workArea.x + (workArea.width - 680) / 2),
+        Math.round(workArea.y + workArea.height * 0.2),
+      )
+      quick.show()
+      quick.focus()
+    }
+    function applyQuick() {
+      globalShortcut.unregisterAll()
+      if (service.settings().quick && !globalShortcut.register(quickKeys, showQuick))
+        throw new Error('Another app already uses that shortcut, so Quick Ask is off.')
+    }
     const handlers = {
       ...service.handlers,
+      async settings(data) {
+        await service.handlers.settings(data)
+        if (typeof data.quick !== 'boolean') return
+        try {
+          applyQuick()
+        } catch (error) {
+          await service.handlers.settings({ quick: false })
+          throw error
+        }
+      },
+      quickSize({ height }) {
+        if (!quick || quick.isDestroyed()) return
+        const { workArea } = screen.getDisplayMatching(quick.getBounds())
+        quick.setSize(
+          680,
+          Math.max(90, Math.min(Math.round(height) || 90, Math.round(workArea.height * 0.72))),
+        )
+      },
+      quickHide() {
+        quick?.hide()
+      },
+      quickOpen({ page, opts }) {
+        quick?.hide()
+        if (!win || win.isDestroyed()) return
+        win.show()
+        win.focus()
+        win.webContents.send('navigate', String(page), opts)
+      },
+      async saveText({ name, text }) {
+        const safe =
+          String(name)
+            .replace(/[^\p{L}\p{N} _-]/gu, '')
+            .trim() || 'Conversation'
+        const result = await dialog.showSaveDialog(win, {
+          defaultPath: join(app.getPath('downloads'), safe + '.md'),
+          filters: [{ name: 'Markdown', extensions: ['md'] }],
+        })
+        if (result.canceled) return false
+        writeFileSync(result.filePath, String(text))
+        return true
+      },
       async saveWorker() {
         const result = await dialog.showSaveDialog(win, {
           defaultPath: join(app.getPath('downloads'), 'ultra4d.py'),
@@ -220,8 +307,8 @@ else
     }
     ipcMain.handle('ultra', async (event, method, data) => {
       if (
-        event.senderFrame !== win.webContents.mainFrame ||
-        event.senderFrame.url !== pathToFileURL(index).href ||
+        ![win, quick].some((w) => w && !w.isDestroyed() && event.senderFrame === w.webContents.mainFrame) ||
+        event.senderFrame.url.split('#')[0] !== pathToFileURL(index).href ||
         !Object.hasOwn(handlers, method)
       )
         throw new Error('Invalid request.')
@@ -262,6 +349,7 @@ else
           label: 'File',
           submenu: [
             visitItem('New Chat', 'chat', 'CmdOrCtrl+N', { fresh: true }),
+            { label: 'Quick Ask', click: () => showQuick() },
             visitItem('Add Models…', 'hub'),
             rule,
             { role: 'close' },
@@ -361,6 +449,14 @@ else
       }
     })
     app.on('before-quit', () => service.close())
+    app.on('will-quit', () => globalShortcut.unregisterAll())
     app.on('window-all-closed', () => app.quit())
     open()
+    service.handlers
+      .inspect()
+      .then(applyQuick)
+      .catch(() => {})
+    win.on('closed', () => {
+      if (quick && !quick.isDestroyed()) quick.destroy()
+    })
   })

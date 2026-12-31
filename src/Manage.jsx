@@ -414,6 +414,67 @@ function Community() {
     </>
   )
 }
+function Remembered() {
+  const { state, request } = useApp()
+  const [text, type] = useState('')
+  const add = async (e) => {
+    e.preventDefault()
+    if (text.trim() && (await request('addFact', { text })) !== false) type('')
+  }
+  return (
+    <div className="panel stack">
+      <h2>What Ultra remembers</h2>
+      <p>Every chat can use these. Add one here, or start a message with “Remember that”.</p>
+      <form className="row" onSubmit={add}>
+        <input
+          className="input flex1"
+          aria-label="Something to remember"
+          placeholder="I am vegetarian, and I cook for two"
+          maxLength="300"
+          value={text}
+          onChange={(e) => type(e.target.value)}
+        />
+        <button className="btn" disabled={!text.trim()}>
+          Remember
+        </button>
+      </form>
+      {state.facts.length > 0 && (
+        <ul className="facts-list">
+          {state.facts.map((f) => (
+            <li key={f.id}>
+              <span className="flex1 selectable">{f.text}</span>
+              <IconBtn label={'Forget: ' + f.text} onClick={() => request('removeFact', { id: f.id })}>
+                <Trash2 />
+              </IconBtn>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+function QuickAsk() {
+  const { state, request } = useApp()
+  const keys = mac ? '⌥ Space' : 'Ctrl + Shift + Space'
+  return (
+    <div className="panel row apart">
+      <div>
+        <h2>Quick Ask</h2>
+        <p>Press {keys} in any app to ask Ultra without leaving what you are doing.</p>
+      </div>
+      <label className="switch">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="Quick Ask"
+          checked={!!state.settings.quick}
+          onChange={(e) => request('settings', { quick: e.target.checked })}
+        />
+        <i />
+      </label>
+    </div>
+  )
+}
 function About() {
   const { request } = useApp()
   const [found, set] = useState(null),
@@ -487,8 +548,9 @@ function Appearance() {
 export function Settings() {
   const { state, request, flash } = useApp()
   const [ports, set] = useState(() => {
-      const { apiKey, ...rest } = state.settings
-      return rest
+      return Object.fromEntries(
+        Object.entries(state.settings).filter(([, value]) => typeof value === 'number'),
+      )
     }),
     [token, change] = useState('')
   async function save(data) {
@@ -503,6 +565,8 @@ export function Settings() {
       <div className="stack wide">
         <Appearance />
         <About />
+        <Remembered />
+        <QuickAsk />
         <div className="panel stack">
           <h2>This {machine}</h2>
           <div className="row wrap">

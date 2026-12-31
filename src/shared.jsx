@@ -1,7 +1,8 @@
 import { machine } from './system'
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react'
 import {
   House,
+  Ellipsis,
   Activity,
   Boxes,
   Image,
@@ -153,7 +154,11 @@ export function creations(jobs) {
   const list = []
   for (const j of jobs) {
     if (j.mode === 'setup' || j.compare || !finished(j)) continue
-    const text = [j.title, j.prompt, j.text].join(' ')
+    const text = [j.title, j.asked, j.prompt, j.text].join(' ')
+    if (j.thread && j.mode !== 'chat') {
+      list.push({ ...j, title: j.prompt.slice(0, 100), search: text })
+      continue
+    }
     const open = j.thread && threads.get(j.thread)
     if (open) {
       open.title = j.title
@@ -165,6 +170,22 @@ export function creations(jobs) {
     list.push(entry)
   }
   return list
+}
+export function talks(jobs) {
+  const threads = new Map()
+  for (const j of jobs) {
+    if (!j.thread || j.compare || j.mode === 'setup') continue
+    const open = threads.get(j.thread)
+    if (open) Object.assign(open, { title: j.title, model: open.model || (j.mode === 'chat' ? j.model : '') })
+    else
+      threads.set(j.thread, {
+        thread: j.thread,
+        title: j.title,
+        created: j.created,
+        model: j.mode === 'chat' ? j.model : '',
+      })
+  }
+  return [...threads.values()]
 }
 export function Thumb({ job: j }) {
   const Icon = studio(j.mode)[2]
@@ -219,6 +240,32 @@ export function IconBtn({ label, children, ...props }) {
     <button className="iconbtn" title={label} aria-label={label} {...props}>
       {children}
     </button>
+  )
+}
+export function More({ children }) {
+  const id = useId()
+  const anchor = '--' + id.replace(/\W/g, '')
+  return (
+    <>
+      <button
+        className="iconbtn"
+        aria-label="More"
+        title="More"
+        popoverTarget={id}
+        style={{ anchorName: anchor }}
+      >
+        <Ellipsis />
+      </button>
+      <div
+        className="menu"
+        id={id}
+        popover="auto"
+        style={{ positionAnchor: anchor }}
+        onClick={(e) => e.target.closest('button') && e.currentTarget.hidePopover()}
+      >
+        {children}
+      </div>
+    </>
   )
 }
 export function Modal({ title, close, children, className = '' }) {

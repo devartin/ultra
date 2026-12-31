@@ -9,6 +9,7 @@ import {
   call,
   clean,
   bytes,
+  key,
   modes,
   pages,
   studio,
@@ -26,6 +27,8 @@ import {
 import { Glider, morph } from './motion'
 import Studio from './Studio'
 import { Compare, Server } from './Toolbox'
+import Quick from './Quick'
+import { route } from '../backend/intent.mjs'
 import { Hub, Settings, Tools } from './Manage'
 import { Library, Queue, Result } from './Results'
 import { tasks } from '../backend/tasks.mjs'
@@ -35,6 +38,8 @@ import './style.css'
 document.documentElement.dataset.os = platform
 document.documentElement.style.colorScheme = localStorage.getItem('theme') || ''
 
+const engineFor = (mode, state) =>
+  mode === 'chat' && state.system.memory >= 15e9 ? 'qwen3-4b' : engines[mode]
 const engines = { chat: 'qwen', image: 'sd', video: 'wan', '3d': 'mesh', voice: 'zonos' }
 const hints = {
   chat: 'Ask a question, or paste something to work on',
@@ -42,12 +47,81 @@ const hints = {
   video: 'Describe one shot and how it moves',
   voice: 'Write what you want to hear',
 }
+function Welcome() {
+  const { state, request, go } = useApp()
+  const packs = modes.map(([id, title, Icon]) => {
+    const pack = packList(state).find((p) => p.id === engineFor(id, state))
+    const job = state.jobs.find((j) => j.setupKey === pack.id && active(j))
+    return { id, title, Icon, pack, job }
+  })
+  const [chosen, choose] = useState(['chat', 'image'])
+  const wanted = packs.filter((p) => chosen.includes(p.id) && !p.pack.ready && !p.job)
+  const total = wanted.reduce((n, p) => n + p.pack.bytes, 0)
+  const going = packs.filter((p) => p.job)
+  return (
+    <section className="welcome">
+      <h2>Set up what you want to make</h2>
+      <p>Each studio downloads once and then works offline. You can add the others at any time.</p>
+      <div className="kits">
+        {packs.map(({ id, title, Icon, pack, job }) => {
+          const on = chosen.includes(id) || pack.ready || !!job
+          return (
+            <button
+              key={id}
+              className={'kit ' + (job ? 'loading' : '')}
+              data-gel={id}
+              aria-pressed={on}
+              disabled={pack.ready || !!job}
+              style={{ '--done': pack.ready ? 1 : job?.progress || 0 }}
+              onClick={() => choose(on ? chosen.filter((x) => x !== id) : [...chosen, id])}
+            >
+              <Icon />
+              <b>{title}</b>
+              <span>
+                {pack.ready ? 'Ready' : job ? Math.floor(job.progress * 100) + '%' : bytes(pack.bytes)}
+              </span>
+              {(on || pack.ready) && !job && <Check className="pop tick" />}
+            </button>
+          )
+        })}
+      </div>
+      <div className="row apart">
+        <span className="sub">
+          {going.length
+            ? going[0].job.message
+            : 'Chosen to suit the ' +
+              Math.round(state.system.memory / 2 ** 30) +
+              ' GB of memory in this ' +
+              machine +
+              '.'}
+        </span>
+        {wanted.length > 0 ? (
+          <button
+            className="btn primary big"
+            disabled={total > state.system.disk}
+            onClick={async () => {
+              for (const { pack } of wanted) await request('setup', { id: pack.id })
+            }}
+          >
+            Get {wanted.length === 1 ? wanted[0].title : wanted.length + ' studios'}, {bytes(total)}
+          </button>
+        ) : (
+          going.length > 0 && (
+            <button className="btn big" onClick={() => go('queue')}>
+              See progress
+            </button>
+          )
+        )}
+      </div>
+    </section>
+  )
+}
 function Home() {
   const { go, state, download } = useApp()
   const [mode, choose] = useState(localStorage.getItem('mode') || 'chat'),
     [text, type] = useKept('home', undefined, '')
   const wash = useRef({ from: mode, x: 0 })
-  const pack = packList(state).find((p) => p.id === engines[mode])
+  const pack = packList(state).find((p) => p.id === engineFor(mode, state))
   const job = state.jobs.find((j) => j.setupKey === pack.id && active(j))
   const ready =
     mode === 'voice' ||
@@ -55,6 +129,24 @@ function Home() {
     (mode === 'chat' && state.library.some(isChat)) ||
     (mode === 'image' && state.library.some(isImage))
   const recent = useMemo(() => creations(state.jobs).slice(0, 10), [state.jobs])
+  const [starting] = useState(() => !state.library.length)
+  const fresh = starting && !recent.length
+  const pinned = useRef(false)
+  const plan = useMemo(() => route(text), [text])
+  useEffect(() => {
+    if (!text) pinned.current = false
+    else if (!pinned.current && plan.mode !== mode && (plan.mode !== 'chat' || text.length > 12))
+      pick(plan.mode)
+  }, [plan.mode, !text, text.length > 12])
+  useEffect(() => {
+    const chat = state.library.find(isChat)
+    if (mode === 'chat' && chat)
+      call('prepare', { model: JSON.parse(localStorage.getItem('chat') || '{}').model || key(chat) })
+  }, [mode])
+  const choice = (id) => {
+    pinned.current = true
+    pick(id)
+  }
   const pick = (id) => {
     if (id === mode) return
     const tab = document.querySelector('.gels [data-gel="' + id + '"]')
@@ -65,13 +157,13 @@ function Home() {
   const start = (extra) => {
     const preset = mode === 'voice' && text.length > 1000 ? 'system' : undefined
     type('')
-    go(mode, { initial: text, run: true, preset, ...extra })
+    go(mode, { initial: plan.mode === mode ? plan.subject : text, run: true, preset, ...extra })
   }
   const turn = (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
     if (!step) return
     const next = modes[(modes.findIndex((m) => m[0] === mode) + step + modes.length) % modes.length][0]
-    pick(next)
+    choice(next)
     e.currentTarget.querySelector('[data-gel="' + next + '"]').focus()
   }
   const enter = (e) => {
@@ -89,7 +181,7 @@ function Home() {
             data-gel={id}
             aria-selected={id === mode}
             tabIndex={id === mode ? 0 : -1}
-            onClick={() => pick(id)}
+            onClick={() => choice(id)}
           >
             <Icon />
             {title}
@@ -159,6 +251,7 @@ function Home() {
           )}
         </div>
       </section>
+      {fresh && <Welcome />}
       {recent.length > 0 && (
         <>
           <div className="section">
@@ -316,6 +409,9 @@ function App() {
           'worker',
           'clearPartial',
           'share',
+          'addFact',
+          'removeFact',
+
           'stopSharing',
         ].includes(method)
       )
@@ -326,7 +422,7 @@ function App() {
             ? 'Download started'
             : 'Setup started',
         )
-      if (method === 'save' && result) flash('File saved')
+      if (['save', 'saveText'].includes(method) && result) flash('File saved')
       return result ?? true
     } catch (e) {
       flash(clean(e), true)
@@ -517,4 +613,6 @@ function App() {
     </ctx.Provider>
   )
 }
-createRoot(document.getElementById('root')).render(<App />)
+const quick = location.hash === '#quick'
+if (quick) document.documentElement.classList.add('floating')
+createRoot(document.getElementById('root')).render(quick ? <Quick /> : <App />)

@@ -1,8 +1,21 @@
-import * as worker from 'pdfjs-dist/legacy/build/pdf.worker.mjs'
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+class Matrix {
+  constructor(values = [1, 0, 0, 1, 0, 0]) {
+    ;[this.a, this.b, this.c, this.d, this.e, this.f] = values
+  }
+}
+globalThis.DOMMatrix ??= Matrix
+globalThis.Path2D ??= class {}
+globalThis.ImageData ??= class {}
 
-globalThis.pdfjsWorker = worker
+const load = Promise.all([
+  import('pdfjs-dist/legacy/build/pdf.mjs'),
+  import('pdfjs-dist/legacy/build/pdf.worker.mjs'),
+]).then(([library, worker]) => {
+  globalThis.pdfjsWorker = worker
+  return library
+})
 export async function pages(data) {
+  const { getDocument } = await load
   let file
   try {
     file = await getDocument({
@@ -26,6 +39,6 @@ export async function pages(data) {
     list.push(items.map((item) => item.str + (item.hasEOL ? '\n' : '')).join(''))
     page.cleanup()
   }
-  await file.destroy()
+  await file.loadingTask.destroy()
   return list
 }

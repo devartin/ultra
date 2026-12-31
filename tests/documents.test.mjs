@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -163,6 +164,24 @@ test('the built-in readers handle Word, OpenDocument, web and rich text files', 
     const info = await docs.add({ name, data })
     const [found] = await docs.search([info.id], 'marigold', 900)
     assert.equal(found.text, 'Tom & Ann chose marigold.', name)
+  }
+  if (existsSync('dist/pdf.mjs')) {
+    const stream = 'BT /F1 14 Tf 60 700 Td (The gate code is marigold.) Tj ET'
+    const parts = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+      '<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ]
+    const body = '%PDF-1.4\n' + parts.map((part, i) => i + 1 + ' 0 obj\n' + part + '\nendobj\n').join('')
+    const info = await docs.add({
+      name: 'a.pdf',
+      data: Buffer.from(body + 'trailer << /Size 6 /Root 1 0 R >>\n%%EOF'),
+    })
+    const [found] = await docs.search([info.id], 'gate code', 900)
+    assert.match(found.text, /marigold/)
+    assert.equal(found.page, 1)
   }
   await assert.rejects(docs.add({ name: 'old.doc', data: Buffer.from('x') }), /Save this file as/)
   await assert.rejects(docs.add({ name: 'bad.docx', data: Buffer.from('nope') }), /could not be opened/)
