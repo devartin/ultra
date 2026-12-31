@@ -40,3 +40,18 @@ test('listening explains what is missing before it starts', async (t) => {
 test('the enlarger is not offered as an image model', () => {
   assert.equal(isImage({ repo: 'Comfy-Org/Real-ESRGAN', path: 'RealESRGAN_x4plus.safetensors' }), false)
 })
+test('results keep the name of the file they came from', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'ultra-names-'))
+  const service = createService(dir, () => {})
+  t.after(async () => {
+    service.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  await service.handlers.generate({
+    mode: '3d',
+    preset: 'mesh',
+    input: { name: 'My chair.png', data: Buffer.from('x') },
+  })
+  assert.equal(service.queue.jobs[0].title, 'My chair.png')
+  while (service.queue.work.size) await new Promise((r) => setTimeout(r, 5))
+})

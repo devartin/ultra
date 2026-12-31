@@ -95,6 +95,8 @@ Compare up to four models side by side with their real speed. Share one with you
 
 ### Talk, out loud
 
+<img src="docs/media/talk.webp" width="960" alt="The Talk screen. The word Listening fills the window, and its letters swell with the voice being heard.">
+
 Press **Talk** and have a conversation. Ultra listens, thinks and answers in speech, and you can interrupt whenever you like. The same engine takes dictation in any chat, and turns recordings, meetings and videos into text with timestamps and subtitles.
 
 ### Run what it writes

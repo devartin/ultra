@@ -459,7 +459,7 @@ export function createService(root, notify) {
         ? (d.images || []).slice(0, 4).map((p) => attachment(p))
         : []
     if (pictures.length) opts.images = pictures.map((p, i) => 'picture-' + (i + 1) + extname(p.name))
-    const title = (opts.asked || prompt).slice(0, 100) || basename(input?.name || d.input?.name || 'Untitled')
+    const title = (opts.asked || prompt).slice(0, 100) || basename(d.input?.name || input?.name || 'Untitled')
     const id = queue.add({ ...opts, title, thread, hasInput: !!input }, async (ctx) => {
       const args = { ...opts, ...ctx, root, input, mask, library: await hub.list() }
       const turns = (skip) =>
