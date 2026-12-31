@@ -1,0 +1,39 @@
+name: Something is not working
+description: Report a problem with Ultra
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the message shown in Activity, if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: |
+        1. Open Image
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: details
+    attributes:
+      label: Version, memory and graphics
+      placeholder: Ultra 1.5.0, 16 GB, RTX 4060
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      placeholder: Qwen/Qwen3-8B-GGUF, Q4_K_M

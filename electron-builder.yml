@@ -1,0 +1,37 @@
+appId: local.ultra.studio
+productName: Ultra
+copyright: Copyright © 2026 devartin
+asar: false
+npmRebuild: false
+directories:
+  output: release
+  buildResources: output
+files:
+  - package.json
+  - LICENSE
+  - backend/**
+  - dist/**
+  - vendor/**
+  - worker/**
+  - '!node_modules'
+electronLanguages: [en-US, en-GB]
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+win:
+  icon: output/icon.png
+  target: [nsis, zip]
+  artifactName: Ultra-${version}-windows-x64.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Ultra-${version}-windows-x64-setup.${ext}
+linux:
+  executableName: ultra
+  icon: output/icon.png
+  category: AudioVideo
+  synopsis: Local AI studio for text, images, video, speech and 3D
+  target: [AppImage, deb]
+  artifactName: Ultra-${version}-linux-x64.${ext}
+deb:
+  recommends: [espeak-ng]

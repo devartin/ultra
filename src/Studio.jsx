@@ -1,0 +1,1460 @@
+import { mac, machine } from './system'
+import React, { useLayoutEffect, useMemo, memo, useRef, useState, useEffect } from 'react'
+import Markdown from 'react-markdown'
+import gfm from 'remark-gfm'
+import {
+  ArrowUp,
+  Plus,
+  Copy,
+  Trash2,
+  Paperclip,
+  Volume2,
+  FileText,
+  Check,
+  Download,
+  Play,
+  UploadCloud,
+  RefreshCw,
+  ChevronDown,
+  LoaderCircle,
+  X,
+  SlidersHorizontal,
+  Square,
+  AudioLines,
+  RotateCcw,
+  MessageSquare,
+} from 'lucide-react'
+import guide from '../docs/4D.md?raw'
+import {
+  Modal,
+  studio,
+  Header,
+  useApp,
+  packList,
+  active,
+  IconBtn,
+  Status,
+  modelName,
+  creations,
+  finished,
+  progressNote,
+  useKept,
+  media,
+  assistants,
+  ownAssistants,
+  when,
+  Thumb,
+  clean,
+  call,
+  ModelMark,
+} from './shared'
+import { Glider, Wave, blocks, morph, rehypeWords, useFlow, useFollow } from './motion'
+import { key, isChat, isImage, eyes } from '../backend/catalog.mjs'
+import { EngineButton } from './Manage'
+import { Result } from './Results'
+
+const taskOf = {
+  chat: 'chat',
+  image: 'image',
+  video: 'text-to-video',
+  '3d': 'image-to-3d',
+  voice: 'text-to-speech',
+}
+function Setup({ id }) {
+  const { state, download, go } = useApp()
+  const p = packList(state).find((p) => p.id === id)
+  const job = state.jobs.find((j) => j.setupKey === id && active(j))
+  if (!p || p.ready) return null
+  return (
+    <div className="setup stack">
+      <div className="row">
+        <ModelMark mode={p.mode} />
+        <div>
+          <b>{p.name}</b>
+          <div className="sub">
+            One-time download,{' '}
+            {p.bytes > 1e9 ? (p.bytes / 1e9).toFixed(2) + ' GB' : Math.ceil(p.bytes / 1e6) + ' MB'}
+          </div>
+        </div>
+      </div>
+      {job ? (
+        <Status job={job} />
+      ) : (
+        <>
+          <p>Download the model once. You can use it offline after setup.</p>
+          <button className="btn primary" onClick={() => download(p)}>
+            <Download />
+            Get {p.name}
+          </button>
+          <button className="inline" onClick={() => go('hub', { task: taskOf[p.mode] })}>
+            Explore other models
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+function Tokens({ rows }) {
+  const [index, choose] = useState(0)
+  const current = rows[index]
+  return (
+    <details className="tokens">
+      <summary>
+        <SlidersHorizontal />
+        Token probabilities · {rows.length} tokens
+        <ChevronDown />
+      </summary>
+      <p>Choose a token to see which alternatives the model considered. Up to 128 tokens are shown.</p>
+      <div className="pieces">
+        {rows.map(({ t, p }, i) => (
+          <button
+            key={i}
+            className={i === index ? 'chosen' : ''}
+            onClick={() => choose(i)}
+            style={{ background: 'rgba(127,178,255,' + (0.08 + p / 160) + ')' }}
+            title={p + '%'}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="stack narrow">
+        {current.alts.map(([text, p], i) => (
+          <div className="row" key={i}>
+            <code className="ellipsis">{text}</code>
+            <div className="meter flex1">
+              <i style={{ width: p + '%' }} />
+            </div>
+            <span className="sub">{p}%</span>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
+function Code({ children }) {
+  const { flash } = useApp()
+  const box = useRef(null)
+  return (
+    <div className="code">
+      <IconBtn
+        label="Copy code"
+        onClick={async () => {
+          await navigator.clipboard.writeText(box.current.innerText)
+          flash('Code copied')
+        }}
+      >
+        <Copy />
+      </IconBtn>
+      <pre ref={box}>{children}</pre>
+    </div>
+  )
+}
+const markdown = { img: () => null, a: ({ children }) => <span>{children}</span>, pre: Code }
+const plugins = [gfm]
+
+const Prose = memo(({ text }) => (
+  <Markdown remarkPlugins={plugins} components={markdown}>
+    {text}
+  </Markdown>
+))
+const words = [rehypeWords]
+const Piece = memo(({ text }) => (
+  <Markdown remarkPlugins={plugins} rehypePlugins={words} components={markdown}>
+    {text}
+  </Markdown>
+))
+export function Reply({ text, live }) {
+  const flow = useFlow(text, live)
+  if (flow.settled) return <Prose text={text} />
+  return (
+    <div className={'flow ' + (flow.text && flow.flowing ? 'writing' : '')}>
+      {blocks(flow.text).map((part, i) => (
+        <Piece key={i} text={part} />
+      ))}
+    </div>
+  )
+}
+function CopyBtn({ text }) {
+  const [done, set] = useState(false)
+  useEffect(() => {
+    if (!done) return
+    const timer = setTimeout(() => set(false), 1400)
+    return () => clearTimeout(timer)
+  }, [done])
+  return (
+    <IconBtn
+      label="Copy answer"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text)
+        set(true)
+      }}
+    >
+      {done ? <Check key="done" className="pop good" /> : <Copy key="copy" className="pop" />}
+    </IconBtn>
+  )
+}
+const saved = (() => {
+  try {
+    return JSON.parse(localStorage.getItem('chat')) || {}
+  } catch {
+    return {}
+  }
+})()
+const remember = (values) => localStorage.setItem('chat', JSON.stringify(Object.assign(saved, values)))
+
+async function shrink(file) {
+  const image = await createImageBitmap(file)
+  const scale = Math.min(1, 1280 / Math.max(image.width, image.height))
+  const canvas = new OffscreenCanvas(Math.round(image.width * scale), Math.round(image.height * scale))
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
+  return {
+    name: 'picture.jpg',
+    data: new Uint8Array(await blob.arrayBuffer()),
+    url: URL.createObjectURL(blob),
+  }
+}
+function Speak({ text }) {
+  const [on, set] = useState(false)
+  useEffect(() => () => speechSynthesis.cancel(), [])
+  return (
+    <IconBtn
+      label={on ? 'Stop reading' : 'Read aloud'}
+      onClick={() => {
+        speechSynthesis.cancel()
+        if (on) return set(false)
+        const speech = new SpeechSynthesisUtterance(
+          text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_#`>|]/g, ''),
+        )
+        speech.onend = speech.onerror = () => set(false)
+        speechSynthesis.speak(speech)
+        set(true)
+      }}
+    >
+      {on ? <Square key="stop" className="pop" /> : <Volume2 key="read" className="pop" />}
+    </IconBtn>
+  )
+}
+function RoleEditor({ role, save, close }) {
+  const [name, setName] = useState(role.name),
+    [text, setText] = useState(role.text)
+  return (
+    <Modal title={role.id ? 'Edit role' : 'New role'} close={close}>
+      <label className="field">
+        Name
+        <input
+          className="input"
+          autoFocus
+          maxLength="40"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        What should it always do?
+        <textarea
+          className="input"
+          rows="6"
+          maxLength="3000"
+          placeholder="You are my cooking coach. Suggest meals from what I have, for two people, in under 30 minutes."
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <div className="row end">
+        {role.id && (
+          <button className="btn" onClick={() => save({ id: role.id })}>
+            Delete role
+          </button>
+        )}
+        <button
+          className="btn primary"
+          disabled={!name.trim() || !text.trim()}
+          onClick={() => save({ id: role.id, name: name.trim(), text: text.trim() })}
+        >
+          Save role
+        </button>
+      </div>
+    </Modal>
+  )
+}
+function Chat() {
+  const { state, request, go, opts, flash, confirm } = useApp()
+  const models = state.library.filter(isChat)
+  const [pick, setModel] = useState(opts.model || saved.model || ''),
+    [thread, select] = useKept(
+      'thread',
+      opts.thread ?? (opts.fresh || opts.run || opts.initial != null ? '' : undefined),
+      '',
+    ),
+    [submitted, update] = useState('')
+  const model = models.some((f) => key(f) === pick)
+    ? pick
+    : key(models.find((f) => /Qwen/i.test(f.repo)) || models[0] || { repo: '', path: '' })
+  const [draft, set] = useKept('chat', opts.run ? '' : opts.initial, ''),
+    [temperature, temp] = useState(saved.temperature ?? 0.7),
+    [maxTokens, limit] = useState(saved.maxTokens ?? 1024),
+    [system, instruct] = useState(saved.system || ''),
+    [think, ponder] = useState(saved.think || false),
+    [docs, setDocs] = useKept('chat.docs', opts.fresh || opts.run ? [] : undefined, null),
+    [pics, setPics] = useState([]),
+    [reading, setReading] = useState(''),
+    [assistant, cast] = useState(null),
+    [own, setOwn] = useState(ownAssistants),
+    [editing, edit] = useState(null),
+    [advanced, toggle] = useState(opts.preset === 'tokens'),
+    [inspectTokens, inspect] = useState(opts.preset === 'tokens')
+  const jobs = state.jobs
+    .filter((j) => j.mode === 'chat' && ((thread && j.thread === thread) || j.id === submitted))
+    .reverse()
+  const { view, log, stick } = useFollow()
+  const latest = jobs.at(-1),
+    waiting = active(latest)
+  useLayoutEffect(() => {
+    if (latest?.thread) select(latest.thread)
+  }, [latest?.id])
+  useEffect(
+    () => remember({ model, temperature, maxTokens, system, think }),
+    [model, temperature, maxTokens, system, think],
+  )
+  const conversations = useMemo(() => creations(state.jobs.filter((j) => j.mode === 'chat')), [state.jobs])
+  useEffect(() => {
+    if (opts.run && opts.initial) send(opts.initial)
+  }, [])
+  const sees = !!eyes(state.library, model)
+  const attached = docs ?? latest?.documents ?? []
+  const roles = [...assistants, ...own]
+  const role = roles.find((a) => a.id === (assistant ?? latest?.assistant ?? ''))
+  async function attach(files) {
+    for (const file of files) {
+      try {
+        if (/^image\//.test(file.type)) {
+          if (!sees)
+            throw new Error('This model can’t see images. Choose one marked “sees images” in Models.')
+          const picture = await shrink(file)
+          setPics((list) => [...list, picture].slice(0, 4))
+          continue
+        }
+        setReading(file.name)
+        const data = new Uint8Array(await file.arrayBuffer())
+        const added = await call('addDocument', { name: file.name, data })
+        setDocs((list) => [...(list ?? latest?.documents ?? []), added].slice(0, 12))
+      } catch (e) {
+        flash(clean(e), true)
+      } finally {
+        setReading('')
+      }
+    }
+  }
+  async function again(job) {
+    if (waiting || !models.length) return
+    stick.current = true
+    const id = await request('generate', { ...options, prompt: job.prompt, replace: job.id })
+    if (id) update(id)
+  }
+  const options = {
+    mode: 'chat',
+    preset: 'chat',
+    system: [role?.text, system].filter(Boolean).join('\n\n'),
+    assistant: role?.id,
+    think,
+    thread,
+    model,
+    temperature,
+    maxTokens,
+    inspectTokens,
+  }
+  async function send(text = draft) {
+    if (!text.trim() || waiting || !models.length) return
+    stick.current = true
+    const id = await request('generate', {
+      ...options,
+      prompt: text,
+      documents: attached,
+      images: pics.map(({ name, data }) => ({ name, data })),
+    })
+    if (id) {
+      update(id)
+      if (text === draft) set('')
+      setPics([])
+      setDocs(null)
+    }
+  }
+  return (
+    <div className="chatview">
+      {editing && (
+        <RoleEditor
+          role={editing}
+          close={() => edit(null)}
+          save={(next) => {
+            const list = next.name
+              ? [...own.filter((a) => a.id !== next.id), { ...next, id: next.id || crypto.randomUUID() }]
+              : own.filter((a) => a.id !== next.id)
+            localStorage.setItem('assistants', JSON.stringify(list))
+            setOwn(list)
+            cast(next.name ? list.at(-1).id : '')
+            edit(null)
+          }}
+        />
+      )}
+      <nav className="threads" aria-label="Conversations">
+        <button className="btn" onClick={() => go('chat', { model, fresh: true })}>
+          <Plus />
+          New chat
+        </button>
+        {conversations.map((j) => (
+          <button
+            className="thread"
+            key={j.thread}
+            aria-current={j.thread === thread ? 'true' : undefined}
+            onClick={() => go('chat', { thread: j.thread, model: j.model })}
+          >
+            <b className="ellipsis">{j.title}</b>
+            <span className="sub">{when(j.created)}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="talk">
+        <header>
+          <h1 className="ellipsis">{jobs[0]?.title || 'New chat'}</h1>
+          {role && jobs.length > 0 && <span className="badge">{role.name}</span>}
+          <div className="row">
+            {models.length > 0 && (
+              <select value={model} aria-label="Chat model" onChange={(e) => setModel(e.target.value)}>
+                {models.map((f) => (
+                  <option value={key(f)} key={key(f)}>
+                    {modelName(key(f))}
+                  </option>
+                ))}
+              </select>
+            )}
+            {jobs.length > 0 && !waiting && (
+              <IconBtn
+                label="Delete conversation"
+                onClick={() =>
+                  confirm(
+                    'Delete this conversation?',
+                    'All ' +
+                      jobs.length +
+                      (jobs.length === 1 ? ' message' : ' messages') +
+                      ` and their answers will be removed from this ${machine}.`,
+                    async () => {
+                      if ((await request('removeJobs', { ids: jobs.map((j) => j.id) })) !== false)
+                        go('chat', { model, fresh: true })
+                    },
+                  )
+                }
+              >
+                <Trash2 />
+              </IconBtn>
+            )}
+            <IconBtn label="Chat settings" aria-expanded={advanced} onClick={() => toggle(!advanced)}>
+              <SlidersHorizontal />
+            </IconBtn>
+          </div>
+        </header>
+        {advanced && (
+          <div className="row panel wrap options">
+            <label className="field flex1">
+              Creativity, {temperature.toFixed(1)}
+              <input
+                type="range"
+                min="0"
+                max="1.5"
+                step=".1"
+                value={temperature}
+                onChange={(e) => temp(+e.target.value)}
+              />
+            </label>
+            <label className="field flex1">
+              Longest reply, about {Math.round((maxTokens * 0.75) / 50) * 50} words
+              <input
+                type="range"
+                min="256"
+                max="3072"
+                step="128"
+                value={maxTokens}
+                onChange={(e) => limit(+e.target.value)}
+              />
+            </label>
+            <div className="stack narrow">
+              <label className="row" title="Slower. Works with models that support it, such as Qwen3.">
+                <input type="checkbox" checked={think} onChange={(e) => ponder(e.target.checked)} />
+                Think before answering
+              </label>
+              <label className="row" title="Shows how likely each word was">
+                <input type="checkbox" checked={inspectTokens} onChange={(e) => inspect(e.target.checked)} />
+                Inspect tokens
+              </label>
+            </div>
+            <label className="instructions">
+              Instructions for every chat
+              <textarea
+                rows="2"
+                maxLength="4000"
+                className="input flex1"
+                placeholder="For example: Be concise. Answer in British English."
+                value={system}
+                onChange={(e) => instruct(e.target.value)}
+              />
+            </label>
+            <button className="inline push" onClick={() => go('hub', { task: 'chat' })}>
+              Find a model
+            </button>
+          </div>
+        )}
+        <div className="messages" ref={view}>
+          <div className="log" ref={log}>
+            {!jobs.length ? (
+              <div className="centerintro">
+                <h2>{studio('chat')[3]}</h2>
+                {models.length ? (
+                  <>
+                    <p>
+                      {role
+                        ? role.text
+                        : modelName(model) +
+                          ` answers from this ${machine}. Add documents with the paperclip, or choose a role.`}
+                    </p>
+                    <div className="chips" role="group" aria-label="Role">
+                      {roles.map((a) => (
+                        <button
+                          key={a.id}
+                          aria-pressed={role?.id === a.id}
+                          onClick={() => cast(role?.id === a.id ? '' : a.id)}
+                          onDoubleClick={() => own.includes(a) && edit(a)}
+                        >
+                          {a.name}
+                        </button>
+                      ))}
+                      <button
+                        onClick={() => edit(own.includes(role) ? role : { id: '', name: '', text: '' })}
+                      >
+                        {own.includes(role) ? 'Edit ' + role.name : 'New role'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <Setup id="qwen" />
+                )}
+              </div>
+            ) : (
+              jobs.map((j) => (
+                <div className={'exchange ' + (active(j) ? 'arriving' : '')} key={j.id}>
+                  {j.images?.length > 0 && (
+                    <div className="shown">
+                      {j.images.map((name) => (
+                        <img key={name} src={media(j, name)} alt="" />
+                      ))}
+                    </div>
+                  )}
+                  <div className="bubble selectable">{j.prompt}</div>
+                  <span className="sub">{modelName(j.model)}</span>
+                  {j.thinking && (
+                    <details className="thinking selectable">
+                      <summary>
+                        {active(j) && !j.text ? 'Follow its thinking' : 'How it got there'} <ChevronDown />
+                      </summary>
+                      <p>{j.thinking}</p>
+                    </details>
+                  )}
+                  <div className="prose selectable">
+                    <Reply text={j.text || ''} live={active(j)} />
+                  </div>
+                  {j.sources?.length > 0 && !active(j) && (
+                    <details className="sources">
+                      <summary>
+                        {j.sources.length === 1 ? '1 passage used' : j.sources.length + ' passages used'}{' '}
+                        <ChevronDown />
+                      </summary>
+                      <ol>
+                        {j.sources.map((s, n) => (
+                          <li key={n} className="selectable">
+                            <b>
+                              {s.name}
+                              {s.page > 0 && ', page ' + s.page}
+                            </b>
+                            <p>{s.text}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
+                  {j.insights?.length > 0 && <Tokens rows={j.insights} />}
+                  {!finished(j) ? (
+                    <>
+                      {active(j) ? (
+                        !j.text && <Wave text={progressNote(j, state.jobs).replace('…', '')} />
+                      ) : (
+                        <Status job={j} />
+                      )}
+                      {!active(j) && j === latest && (
+                        <button className="btn" onClick={() => again(j)}>
+                          <RotateCcw />
+                          Try again
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <div className="row">
+                      {j === latest && (
+                        <IconBtn label="Regenerate answer" onClick={() => again(j)}>
+                          <RotateCcw />
+                        </IconBtn>
+                      )}
+                      <CopyBtn text={j.text} />
+                      <Speak text={j.text} />
+                      <IconBtn
+                        label="Send to Voice"
+                        onClick={() =>
+                          go('voice', {
+                            initial: j.text,
+                            preset: state.zonos.ready && j.text.length <= 1000 ? 'zonos' : 'system',
+                          })
+                        }
+                      >
+                        <AudioLines />
+                      </IconBtn>
+                      {j.files?.length > 0 && (
+                        <IconBtn
+                          label="Export Markdown"
+                          onClick={() => request('save', { id: j.id, name: j.files[0] })}
+                        >
+                          <Download />
+                        </IconBtn>
+                      )}
+                      <IconBtn
+                        label="Delete exchange"
+                        onClick={() =>
+                          confirm(
+                            'Delete exchange?',
+                            'The prompt and its answer will be removed from this conversation.',
+                            () => request('removeJob', { id: j.id }),
+                          )
+                        }
+                      >
+                        <Trash2 />
+                      </IconBtn>
+                      {j.status === 'cancelled' ? (
+                        <span className="sub push">Stopped early</span>
+                      ) : (
+                        j.speed > 0 && <span className="sub push">{j.speed.toFixed(0)} tokens/s</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+        <div
+          className="composer slab"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault()
+            attach([...e.dataTransfer.files])
+          }}
+        >
+          <label className="iconbtn pickfile" title={sees ? 'Add documents or images' : 'Add documents'}>
+            <Paperclip />
+            <input
+              type="file"
+              multiple
+              aria-label="Add documents"
+              onChange={(e) => {
+                attach([...e.target.files])
+                e.target.value = ''
+              }}
+            />
+          </label>
+
+          <div className="flex1">
+            {(attached.length > 0 || pics.length > 0 || reading) && (
+              <div className="attached">
+                {pics.map((p, i) => (
+                  <span className="clip" key={p.url}>
+                    <img src={p.url} alt="" />
+                    <IconBtn label="Remove image" onClick={() => setPics(pics.filter((_, n) => n !== i))}>
+                      <X />
+                    </IconBtn>
+                  </span>
+                ))}
+                {attached.map((f) => (
+                  <span className="clip" key={f.id}>
+                    <FileText />
+                    <span className="ellipsis">{f.name}</span>
+                    <IconBtn
+                      label={'Remove ' + f.name}
+                      onClick={() => setDocs(attached.filter((x) => x.id !== f.id))}
+                    >
+                      <X />
+                    </IconBtn>
+                  </span>
+                ))}
+                {reading && <Wave text="Reading" />}
+              </div>
+            )}
+            <textarea
+              autoFocus
+              aria-label="Message"
+              value={draft}
+              onChange={(e) => set(e.target.value)}
+              placeholder="Message your local model…"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  send()
+                }
+              }}
+            />
+          </div>
+          {waiting ? (
+            <button
+              className="send stop"
+              aria-label="Stop"
+              onClick={() => request('cancel', { id: latest.id })}
+            >
+              <Square key="stop" className="pop" />
+            </button>
+          ) : (
+            <button
+              className="send"
+              aria-label="Send message"
+              onClick={() => send()}
+              disabled={!models.length || !draft.trim()}
+            >
+              <ArrowUp key={latest?.id} className="launch" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+const presets = {
+  image: [
+    ['sd', 'Stable Diffusion · built in'],
+    ['cutout', 'Remove a background'],
+    ['minimax', 'MiniMax H3 Image'],
+    ['image', 'ComfyUI checkpoint'],
+    ['custom', 'Custom workflow'],
+  ],
+  video: [
+    ['wan', 'Wan 2.1 · built in'],
+    ['4d', '4DAnyone · GPU worker'],
+    ['pan2', 'PAN 2'],
+    ['video', 'Stable Video Diffusion'],
+    ['custom', 'Custom workflow'],
+  ],
+  '3d': [
+    ['mesh', 'TripoSR · built in'],
+    ['trellis', 'TRELLIS Studio'],
+    ['3d', 'Hunyuan3D 2.0'],
+    ['custom', 'Custom workflow'],
+  ],
+  voice: [
+    ['system', `${machine} voices · built in`],
+    ['zonos', 'ZONOS3-Mini'],
+  ],
+}
+const initial = {
+  sd: { steps: 16, guidance: 7, width: 512, height: 512 },
+  wan: { steps: 12, guidance: 5, width: 320, height: 192, frames: 9, fps: 8 },
+  minimax: { width: 2048, height: 2048, steps: 6, guidance: 1 },
+  pan2: { width: 1248, height: 704, steps: 50, guidance: 2.5, frames: 49, fps: 24 },
+  image: { width: 512, height: 512, steps: 24, guidance: 7 },
+  video: { width: 1024, height: 576, steps: 20, guidance: 2.5, frames: 14, fps: 6 },
+  '3d': { steps: 20, guidance: 8 },
+  system: { rate: 165 },
+}
+const examples = {
+  image: 'A red fox among ferns in soft morning light, close-up wildlife photograph',
+  video: 'A small red sailboat glides across a calm blue lake, sunlight rippling over the water',
+  voice: 'Welcome to Ultra, your local creative studio.',
+}
+function Upload({ audio, video = false, input, change }) {
+  const { flash } = useApp()
+  const [source, preview] = useState('')
+  useEffect(() => {
+    if (!input) {
+      preview('')
+      return
+    }
+    const url = URL.createObjectURL(input)
+    preview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [input])
+  function accept(file) {
+    if (!file) return
+    if (file.size > (video ? 100 : 20) * 1024 * 1024)
+      return flash('Please choose a file up to ' + (video ? 100 : 20) + ' MB.', true)
+    if (
+      !(video ? /\.mp4$/i : audio ? /\.(wav|mp3|m4a|aiff?|flac)$/i : /\.(jpg|jpeg|png|webp)$/i).test(
+        file.name,
+      )
+    )
+      return flash('Unsupported file type.', true)
+    change(file)
+  }
+  return (
+    <div
+      className="drop"
+      onDrop={(e) => {
+        e.preventDefault()
+        accept(e.dataTransfer.files[0])
+      }}
+      onDragOver={(e) => e.preventDefault()}
+    >
+      {input ? (
+        <>
+          <div className="row apart">
+            <span className="ellipsis">{input.name}</span>
+            <IconBtn label="Remove reference" onClick={() => change(null)}>
+              <X />
+            </IconBtn>
+          </div>
+          {video ? (
+            <video controls src={source} />
+          ) : audio ? (
+            <audio controls src={source} />
+          ) : (
+            <img src={source} />
+          )}
+        </>
+      ) : (
+        <label className="uploader">
+          <UploadCloud />
+          <b>{video ? 'Choose an MP4' : audio ? 'Choose a voice sample' : 'Choose an image'}</b>
+          <span className="sub">
+            {video
+              ? 'MP4 · 100 MB max'
+              : audio
+                ? 'WAV, MP3, M4A, FLAC or AIFF · 20 MB max'
+                : 'PNG, JPEG or WebP · 20 MB max'}
+          </span>
+          <input
+            type="file"
+            accept={video ? '.mp4' : audio ? '.wav,.mp3,.m4a,.flac,.aiff,.aif' : '.png,.jpeg,.jpg,.webp'}
+            onChange={(e) => accept(e.target.files[0])}
+          />
+        </label>
+      )}
+    </div>
+  )
+}
+function FourD() {
+  const { state, request, go, flash } = useApp()
+  const [help, show] = useState(false)
+  const [token, set] = useState(''),
+    [input, change] = useState(null),
+    [views, count] = useState(6),
+    [id, select] = useState('')
+  const job = state.jobs.find((j) => j.id === id)
+  async function submit() {
+    const data = { name: input.name, data: new Uint8Array(await input.arrayBuffer()) }
+    const jobId = await request('generate', { mode: 'video', preset: '4d', views, input: data })
+    if (jobId) select(jobId)
+  }
+  return (
+    <div className="workspace">
+      <div className="stack">
+        {help && (
+          <Modal title="Set up 4DAnyone" close={() => show(false)} className="viewer">
+            <div className="prose selectable">
+              <Markdown
+                components={{
+                  a: ({ children, href }) => (
+                    <span>
+                      {children} <small>{href}</small>
+                    </span>
+                  ),
+                }}
+              >
+                {guide}
+              </Markdown>
+            </div>
+          </Modal>
+        )}
+        <div className="panel stack">
+          <div className="row apart">
+            <h3>4DAnyone worker</h3>
+            <button className="inline" onClick={() => show(true)}>
+              Setup guide
+            </button>
+          </div>
+          <p>
+            Requires a separate NVIDIA GPU with at least 22 GB of CUDA memory. Run the worker in your 4DAnyone
+            environment and forward port {state.settings['4d']} to this {machine}.
+          </p>
+          <div className="row wrap">
+            <button className="inline" onClick={() => request('saveWorker')}>
+              <Download />
+              Save worker
+            </button>
+            <button className="inline" onClick={() => go('settings')}>
+              Change port
+            </button>
+          </div>
+          {state.worker ? (
+            <div className="row apart">
+              <span className="good">Connected</span>
+              <button className="inline" onClick={() => request('worker', { token: '' })}>
+                Disconnect
+              </button>
+            </div>
+          ) : (
+            <>
+              <input
+                className="input"
+                value={token}
+                type="password"
+                placeholder="Session token from worker"
+                onChange={(e) => set(e.target.value)}
+              />
+              <button
+                className="btn"
+                disabled={!token}
+                onClick={async () => {
+                  if (await request('worker', { token: token.trim() })) set('')
+                }}
+              >
+                Connect
+              </button>
+            </>
+          )}
+        </div>
+        <p>
+          Use a steady portrait clip with one person, at least 121 frames. Your clip goes to the connected
+          worker for processing.
+        </p>
+        <Upload video input={input} change={change} />
+        <label className="field">
+          Camera views
+          <select value={views} onChange={(e) => count(+e.target.value)}>
+            <option value={6}>6 views</option>
+            <option value={24}>24 views</option>
+          </select>
+        </label>
+        <button
+          className="btn primary big"
+          disabled={!state.worker || !input || active(job)}
+          onClick={submit}
+        >
+          Generate camera views
+        </button>
+      </div>
+      <div className="canvas">
+        {job ? <Result job={job} key={job.id} /> : <p>Generated camera views will appear here.</p>}
+      </div>
+    </div>
+  )
+}
+async function readInput(file, voice) {
+  const bytes = await file.arrayBuffer()
+  if (!voice || mac) return { name: file.name, data: new Uint8Array(bytes) }
+  const sound = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes)
+  const samples = sound.getChannelData(0)
+  const wav = new DataView(new ArrayBuffer(44 + samples.length * 2))
+  const text = (at, value) => [...value].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)))
+  text(0, 'RIFF')
+  wav.setUint32(4, 36 + samples.length * 2, true)
+  text(8, 'WAVEfmt ')
+  wav.setUint32(16, 16, true)
+  wav.setUint16(20, 1, true)
+  wav.setUint16(22, 1, true)
+  wav.setUint32(24, 44100, true)
+  wav.setUint32(28, 88200, true)
+  wav.setUint16(32, 2, true)
+  wav.setUint16(34, 16, true)
+  text(36, 'data')
+  wav.setUint32(40, samples.length * 2, true)
+  samples.forEach((v, i) => wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true))
+  return { name: 'reference.wav', data: new Uint8Array(wav.buffer) }
+}
+export function reference(opts, preset) {
+  if (opts.input !== undefined && (!opts.preset || opts.preset === preset)) return opts.input
+  return opts.run ? null : undefined
+}
+function Segments({ value, options, change }) {
+  return (
+    <div className="segments">
+      <Glider target="[aria-pressed=true]" watch={value} />
+
+      {options.map((name) => (
+        <button key={name} aria-pressed={value === name} onClick={() => change(name)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  )
+}
+const sizes = {
+  small: { Square: [512, 512], Tall: [512, 768], Wide: [768, 512] },
+  large: { Square: [1024, 1024], Tall: [832, 1216], Wide: [1216, 832] },
+}
+function Create({ preset, prompt, type }) {
+  const { page, opts, state, go, request, flash } = useApp()
+  const [negative, setNegative] = useKept(preset + '.negative', undefined, ''),
+    [chosen, setConfig] = useKept(preset + '.config', undefined, initial[preset] || {})
+  const [input, change] = useKept(preset + '.input', reference(opts, preset), null),
+    [authorized, consent] = useState(false),
+    [workflow, load] = useState(null)
+  const [ostris, chooseVae] = useState(false),
+    [lcm, chooseSampler] = useState(false)
+  const [id, select] = useState(''),
+    [choice, pick] = useKept(preset + '.model', opts.model, ''),
+    [voice, setVoice] = useKept(preset + '.voice', undefined, ''),
+    [seed, setSeed] = useKept(preset + '.seed', undefined, ''),
+    [count, setCount] = useKept(preset + '.count', undefined, 1)
+  const [remote, setRemote] = useState(null),
+    [connecting, setBusy] = useState(false)
+  const custom = preset === 'custom',
+    trellis = preset === 'trellis',
+    zonos = preset === 'zonos',
+    system = preset === 'system',
+    isVoice = page === 'voice'
+  const external = custom || ['image', 'video', '3d', 'minimax', 'pan2', 'trellis'].includes(preset)
+  const source = ['3d', 'trellis', 'mesh', 'video', 'cutout'].includes(preset),
+    attach = source || zonos || custom || page === 'image' || preset === 'pan2'
+  const large = ['pan2', 'minimax'].includes(preset)
+  const available = state.library.filter(isImage).map(key)
+  const pack = packList(state).find((p) => p.id === (preset === 'cutout' ? 'mesh' : preset))
+  const models =
+    preset === 'sd'
+      ? available
+      : (large
+          ? remote?.diffusionModels?.filter((name) =>
+              name.toLowerCase().includes(preset === 'pan2' ? 'pan2' : 'minimax'),
+            )
+          : trellis
+            ? remote?.profiles
+            : remote?.checkpoints?.filter((name) =>
+                preset === 'video'
+                  ? /svd|stable.video.diffusion/i.test(name)
+                  : preset === '3d'
+                    ? /hunyuan.?3d/i.test(name)
+                    : true,
+              )) || []
+  const target = large
+    ? models.find((s) => s.toLowerCase().includes(preset === 'pan2' ? 'pan2' : 'minimax'))
+    : preset === '3d'
+      ? models.find((s) => /hunyuan.?3d/i.test(s))
+      : preset === 'video'
+        ? models.find((s) => /svd|stable.video.diffusion/i.test(s))
+        : models[0]
+  const model = models.includes(choice) ? choice : target || ''
+  const need = preset === 'sd' ? !models.length : large ? !target && !pack.ready : pack && !pack.ready
+  const job = state.jobs.find((j) => j.id === id)
+  const enabled =
+    !need &&
+    (!source ? (custom && workflow) || prompt.trim() : input) &&
+    (!zonos || !input || authorized) &&
+    (!external || !!remote) &&
+    (custom ? !!workflow : !external || !!model || large)
+  const voices = zonos ? state.zonos.voices.map((name) => ({ name })) : state.voices
+  const selectedVoice =
+    voice ||
+    (zonos ? 'Savannah' : voices.find((v) => v.name.startsWith('Samantha'))?.name || voices[0]?.name || '')
+
+  const xl = preset === 'sd' && /xl|illustrious|pony|noob/i.test(model)
+  const shapes = sizes[xl ? 'large' : 'small']
+  const same =
+    (c) =>
+    ([w, h]) =>
+      w === c.width && h === c.height
+
+  const carried = Object.entries(sizes[xl ? 'small' : 'large']).find(([, size]) => same(chosen)(size))?.[0]
+  const config =
+    preset === 'sd' && carried ? { ...chosen, width: shapes[carried][0], height: shapes[carried][1] } : chosen
+  const shape = Object.keys(shapes).find((name) => same(config)(shapes[name]))
+  async function connect(manual = false) {
+    setBusy(true)
+    try {
+      setRemote(await call(trellis ? 'trellis' : 'comfy'))
+    } catch (e) {
+      setRemote(null)
+      if (manual) flash(clean(e), true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    if (external) connect()
+  }, [state.engine.running])
+  async function submit() {
+    const first = await make(0)
+    if (!first) return
+    select(first)
+    if (preset === 'sd') for (let n = 1; n < count; n++) await make(n)
+  }
+  async function make(n) {
+    const data = input ? await readInput(input, isVoice) : null
+    return request('generate', {
+      mode: page,
+      preset,
+      prompt,
+      model,
+      ostris,
+      lcm,
+      input: data,
+      negative,
+      ...config,
+      voice: selectedVoice,
+      authorized,
+      seed: seed === '' ? -1 : Number(seed) + n,
+      workflow,
+    })
+  }
+
+  const past = state.jobs
+    .filter((j) => j.mode === page && (active(j) || (j.status === 'done' && j.files?.length)))
+    .slice(0, 30)
+  const shown = job || (opts.input || opts.run ? undefined : past[0])
+  const noun = { voice: 'speech', '3d': '3D model' }[page] || page
+  useEffect(() => {
+    if (!opts.run || opts.started || !enabled) return
+    opts.started = true
+    submit()
+  }, [])
+  const nums = {
+    width: 'Width',
+    height: 'Height',
+    steps: 'Steps',
+    guidance: 'Guidance',
+    frames: 'Frames',
+    fps: 'FPS',
+    rate: 'Words per minute',
+  }
+  return (
+    <div className="workspace">
+      <div className="canvas">
+        {need && !job ? (
+          <Setup id={pack.id} />
+        ) : shown ? (
+          <Result
+            job={shown}
+            key={shown.id}
+            reusePrompt={!source && shown.prompt ? () => type(shown.prompt) : undefined}
+          />
+        ) : (
+          <div className="centerintro blank">
+            <h2>{preset === 'cutout' ? 'Lift it out' : studio(page)[3]}</h2>
+            <p>
+              {source
+                ? 'Add an image below to begin.'
+                : 'Describe it below. Your ' + noun + ' will appear here.'}
+            </p>
+          </div>
+        )}
+      </div>
+      {past.length > 1 && (
+        <div className="film" aria-label="Earlier results">
+          {past.map((j) => (
+            <button
+              key={j.id}
+              title={j.title}
+              aria-label={j.title}
+              aria-current={j.id === shown?.id ? 'true' : undefined}
+              onClick={() => morph(() => select(j.id))}
+            >
+              <Thumb job={j} />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={'composer slab ' + (source ? 'source' : '')} style={{ gridRow: 3 }}>
+        {attach && (
+          <Upload
+            audio={zonos}
+            input={input}
+            change={(f) => {
+              change(f)
+              consent(false)
+            }}
+          />
+        )}
+        {(!source || preset === 'mesh' || preset === 'cutout') && (
+          <div className="flex1">
+            {source ? (
+              <p>
+                {preset === 'cutout'
+                  ? 'Works best with one clear subject. You get a PNG with a transparent background.'
+                  : 'Use one centered object on a plain background. Ultra removes the background for you.'}
+              </p>
+            ) : (
+              <textarea
+                autoFocus
+                aria-label={isVoice ? 'Script' : 'Prompt'}
+                value={prompt}
+                maxLength={zonos ? 1000 : 16000}
+                onChange={(e) => type(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                  if (isVoice ? !e.metaKey : e.shiftKey) return
+                  e.preventDefault()
+                  if (enabled) submit()
+                }}
+                placeholder={
+                  isVoice ? 'Enter the text to read aloud…' : examples[page] || 'Describe the result…'
+                }
+              />
+            )}
+            {zonos && input && (
+              <label className="row sub">
+                <input type="checkbox" checked={authorized} onChange={(e) => consent(e.target.checked)} />I
+                have permission to use this voice.
+              </label>
+            )}
+            {!source && !prompt && examples[page] && (
+              <button className="inline self" onClick={() => type(examples[page])}>
+                Try an example
+              </button>
+            )}
+          </div>
+        )}
+        <button className="btn primary big" disabled={!enabled} onClick={submit}>
+          {active(shown) ? 'Add to queue' : preset === 'cutout' ? 'Remove background' : 'Generate ' + noun}
+        </button>
+      </div>
+      <div className="controls stack">
+        {external && (
+          <div className="panel stack">
+            <div className="row apart">
+              <b>{trellis ? 'TRELLIS Studio' : 'Workflow engine'}</b>
+              <button className="inline" disabled={connecting} onClick={() => connect(true)}>
+                <RefreshCw className={connecting ? 'spin' : ''} />
+                {remote ? 'Refresh' : 'Connect'}
+              </button>
+            </div>
+            {remote ? (
+              <span className="good">Connected locally</span>
+            ) : trellis ? (
+              <p>Start TRELLIS Studio on a compatible host, then check the port in Settings.</p>
+            ) : (
+              <EngineButton />
+            )}
+            <button className="inline self" onClick={() => go('settings')}>
+              Connection settings
+            </button>
+          </div>
+        )}
+        {large && (
+          <div className="warning">
+            This preset uses {Math.ceil(pack.bytes / 1e9)} GB of weights. Use a compatible high-memory
+            workstation.
+          </div>
+        )}
+        {custom ? (
+          <>
+            <label className="field">
+              ComfyUI API workflow
+              <input
+                className="input"
+                type="file"
+                accept=".json"
+                onChange={async (e) => {
+                  const f = e.target.files[0]
+                  load(null)
+                  if (!f) return
+                  try {
+                    if (f.size > 4e6) throw Error()
+                    load(JSON.parse(await f.text()))
+                  } catch {
+                    flash('Choose an API JSON workflow under 4 MB.', true)
+                  }
+                }}
+              />
+            </label>
+            <p className="sub">
+              Use a trusted API export. Ultra fills prompt, image and seed placeholders. Workflows run on your
+              local engine.
+            </p>
+          </>
+        ) : (
+          models.length > 0 && (
+            <div className="stack narrow">
+              <label className="field">
+                {trellis ? 'Generation profile' : 'Model'}
+                <select value={model} onChange={(e) => pick(e.target.value)}>
+                  {!model && <option value="">Choose a file…</option>}
+                  {models.map((m) => (
+                    <option key={m} value={m}>
+                      {modelName(m)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {preset === 'sd' && (
+                <button className="inline self" onClick={() => go('hub', { task: 'image' })}>
+                  Find more models
+                </button>
+              )}
+            </div>
+          )
+        )}
+        {remote && !custom && !models.length && !large && (
+          <p className="hint">No compatible files found. Add the checkpoint to your engine, then refresh.</p>
+        )}
+        {system && !voices.length && (
+          <p className="hint">
+            No system voices were found. Install eSpeak NG, or choose ZONOS3-Mini above for natural speech.
+          </p>
+        )}
+        {isVoice && voices.length > 0 && (!input || !zonos) && (
+          <label className="field">
+            Voice
+            <select value={selectedVoice} onChange={(e) => setVoice(e.target.value)}>
+              {voices.map((v, i) => (
+                <option key={i} value={v.name}>
+                  {v.name}
+                  {v.language && !v.name.includes('(') ? ' (' + v.language.replace('_', '-') + ')' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {preset === 'sd' && (
+          <div className="field">
+            Shape
+            <Segments
+              value={shape}
+              options={Object.keys(shapes)}
+              change={(name) => setConfig({ ...config, width: shapes[name][0], height: shapes[name][1] })}
+            />
+          </div>
+        )}
+        {preset === 'sd' && (
+          <div className="field">
+            How many
+            <Segments value={String(count)} options={['1', '2', '4']} change={(n) => setCount(Number(n))} />
+          </div>
+        )}
+        {preset === 'wan' && (
+          <div className="field">
+            Quality
+            <Segments
+              value={config.frames === initial.wan.frames ? 'Quick draft' : 'Higher quality'}
+              options={['Quick draft', 'Higher quality']}
+              change={(name) =>
+                setConfig(
+                  name === 'Quick draft'
+                    ? initial.wan
+                    : { ...initial.wan, width: 480, height: 272, frames: 33, steps: 24, fps: 16 },
+                )
+              }
+            />
+            <span className="sub">
+              {(config.frames / (config.fps || 1)).toFixed(1)} seconds of video. Rendering can take several
+              minutes.
+            </span>
+          </div>
+        )}
+        {!isVoice && !source && preset !== 'minimax' && (
+          <label className="field">
+            Leave out
+            <textarea
+              className="input"
+              rows="2"
+              placeholder="Blur, text, extra fingers"
+              value={negative}
+              onChange={(e) => setNegative(e.target.value)}
+            />
+          </label>
+        )}
+        {system ? (
+          <label className="field">
+            {config.rate} words per minute
+            <input
+              type="range"
+              min="80"
+              max="350"
+              step="5"
+              value={config.rate}
+              onChange={(e) => setConfig({ ...config, rate: +e.target.value })}
+            />
+          </label>
+        ) : (
+          !['mesh', 'cutout'].includes(preset) && (
+            <details>
+              <summary>
+                Exact settings <ChevronDown />
+              </summary>
+              <div className="numbers">
+                {Object.entries(config).map(([k, v]) => (
+                  <label className="field" key={k}>
+                    {nums[k]}
+                    <input
+                      className="input"
+                      type="number"
+                      value={v}
+                      step={
+                        k === 'guidance' ? 0.5 : k === 'frames' && ['pan2', 'wan'].includes(preset) ? 4 : 1
+                      }
+                      onChange={(e) => setConfig({ ...config, [k]: +e.target.value })}
+                    />
+                  </label>
+                ))}
+                <label className="field">
+                  Seed
+                  <input
+                    className="input"
+                    placeholder="Random"
+                    type="number"
+                    value={seed}
+                    onChange={(e) => setSeed(e.target.value)}
+                  />
+                </label>
+              </div>
+              {preset === 'minimax' && (
+                <div className="stack narrow">
+                  <label className="row">
+                    <input type="checkbox" checked={lcm} onChange={(e) => chooseSampler(e.target.checked)} />
+                    Use LCM sampler
+                  </label>
+                  <label className="row">
+                    <input type="checkbox" checked={ostris} onChange={(e) => chooseVae(e.target.checked)} />
+                    Use Ostris H3 VAE
+                  </label>
+                  {ostris && (
+                    <button
+                      className="inline self"
+                      onClick={() => go('hub', { repo: 'ostris/ostris_h3_image_vae' })}
+                    >
+                      Find the FP16 VAE
+                    </button>
+                  )}
+                </div>
+              )}
+            </details>
+          )
+        )}
+      </div>
+    </div>
+  )
+}
+export default function Studio() {
+  const { page, opts, state } = useApp()
+  const [prompt, type] = useKept(page + '.prompt', opts.initial, '')
+  const choices = presets[page]
+  const [preset, setPreset] = useKept(
+    page + '.engine',
+    opts.preset || (opts.model && page === 'image' ? 'sd' : undefined),
+    page === 'voice' && state.zonos.ready ? 'zonos' : choices?.[0][0],
+  )
+  if (page === 'chat') return <Chat />
+  return (
+    <>
+      <Header title={studio(page)[1]}>
+        <select aria-label="Engine" value={preset} onChange={(e) => setPreset(e.target.value)}>
+          {choices.map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </Header>
+      {preset === '4d' ? <FourD /> : <Create key={preset} preset={preset} prompt={prompt} type={type} />}
+    </>
+  )
+}

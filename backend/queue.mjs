@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
+
+export const active = (j) => j.status === 'queued' || j.status === 'running'
+export class Queue {
+  constructor(root, notify = () => {}) {
+    this.root = root
+    this.path = join(root, 'history.json')
+    mkdirSync(join(root, 'outputs'), { recursive: true, mode: 0o700 })
+    this.jobs = []
+    if (existsSync(this.path)) {
+      const saved = readFileSync(this.path, 'utf8')
+      try {
+        const jobs = JSON.parse(saved)
+        if (!Array.isArray(jobs) || jobs.some((job) => !job || typeof job.id !== 'string'))
+          throw new Error('Invalid history')
+        this.jobs = jobs
+      } catch {
+        renameSync(this.path, join(root, 'history-damaged-' + Date.now() + '.json'))
+      }
+    }
+    for (const job of this.jobs)
+      if (active(job)) Object.assign(job, { status: 'cancelled', message: 'Interrupted when Ultra closed' })
+    this.notify = notify
+    this.work = new Map()
+    this.closed = false
+  }
+
+  publish(save = true, job) {
+    if (save) {
+      writeFileSync(this.path + '.tmp', JSON.stringify(this.jobs), { mode: 0o600 })
+      renameSync(this.path + '.tmp', this.path)
+    }
+    this.notify(save ? this.jobs : [job], save)
+  }
+  add(details, task) {
+    if (this.closed) throw new Error('Ultra is closing.')
+    if (this.work.size >= 20) throw new Error('The queue is full. Wait for a job to finish.')
+    const job = {
+      ...details,
+      id: randomUUID(),
+      status: 'queued',
+      created: Date.now(),
+      progress: 0,
+      message: 'Waiting',
+    }
+    this.jobs.unshift(job)
+    this.work.set(job.id, { task, controller: new AbortController() })
+    this.publish()
+    this.run()
+    return job.id
+  }
+
+  run() {
+    if (this.closed) return
+    for (const [lane, limit] of [
+      ['generation', 1],
+      ['setup', 1],
+      ['download', 2],
+    ]) {
+      const same = (j) => (j.mode === 'setup' ? j.lane || 'setup' : 'generation') === lane
+      let running = this.jobs.filter((j) => same(j) && j.status === 'running').length
+      while (running++ < limit) {
+        const job = this.jobs.findLast((j) => same(j) && j.status === 'queued')
+        if (!job) break
+        this.perform(job)
+      }
+    }
+  }
+  async perform(job) {
+    const { task, controller } = this.work.get(job.id)
+    const { signal } = controller
+    Object.assign(job, { status: 'running', message: 'Starting…', started: Date.now() })
+    this.publish()
+    let last = 0
+    const onProgress = (info) => {
+      if (signal.aborted || !active(job)) return
+      Object.assign(job, info)
+      if (Date.now() - last > 90) {
+        last = Date.now()
+        this.publish(false, job)
+      }
+    }
+    const outputDir = join(this.root, 'outputs', job.id)
+    try {
+      if (job.mode !== 'setup') mkdirSync(outputDir, { mode: 0o700 })
+      const result = await task({ outputDir, signal, onProgress })
+      signal.throwIfAborted()
+      Object.assign(job, result, { status: 'done', message: 'Complete', progress: 1 })
+    } catch (e) {
+      Object.assign(job, {
+        status: signal.aborted ? 'cancelled' : 'failed',
+        message: signal.aborted ? 'Cancelled' : String(e?.message || e).slice(0, 650),
+      })
+    } finally {
+      job.ended = Date.now()
+      this.work.delete(job.id)
+      this.publish()
+      this.run()
+    }
+  }
+  cancel(id) {
+    const job = this.jobs.find((j) => j.id === id)
+    if (!job || !active(job)) return
+    this.work.get(id)?.controller.abort()
+    if (job.status === 'queued') {
+      this.work.delete(id)
+      Object.assign(job, { status: 'cancelled', message: 'Cancelled', ended: Date.now() })
+    } else job.message = 'Stopping…'
+    this.publish()
+  }
+  async remove(id) {
+    const job = this.jobs.find((j) => j.id === id)
+    if (!job || !/^[a-f0-9-]{36}$/.test(id)) throw new Error('Unknown item.')
+    if (active(job)) throw new Error('Stop this job first.')
+    await rm(join(this.root, 'outputs', id), { recursive: true, force: true })
+    this.jobs = this.jobs.filter((j) => j.id !== id)
+    this.publish()
+  }
+  close() {
+    this.closed = true
+    for (const id of this.work.keys()) this.cancel(id)
+  }
+}

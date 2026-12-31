@@ -1,0 +1,41 @@
+{
+  "name": "ultra-local",
+  "productName": "Ultra",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Local AI studio for text, images, video, speech and 3D",
+  "main": "backend/main.mjs",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "build": "vite build && node scripts/bundle.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test tests/*.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "dist": "npm run build && node scripts/dist.mjs"
+  },
+  "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "@fontsource-variable/archivo": "^6.0.2",
+    "electron": "45.8.3",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^0.562.0",
+    "pdfjs-dist": "^6.5.438",
+    "playwright-core": "^1.57.0",
+    "prettier": "^3.10.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.0",
+    "sharp": "^0.35.6",
+    "three": "^0.182.0",
+    "vite": "^7.3.0"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/devartin/ultra",
+  "author": "devartin <198010729+devartin@users.noreply.github.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devartin/ultra.git"
+  }
+}
