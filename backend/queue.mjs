@@ -4,6 +4,31 @@ import { join } from 'node:path'
 import { rm } from 'node:fs/promises'
 
 export const active = (j) => j.status === 'queued' || j.status === 'running'
+const modes = ['chat', 'image', 'video', '3d', 'voice', 'listen', 'setup']
+const states = ['queued', 'running', 'done', 'failed', 'cancelled']
+const checks = {
+  title: (v) => typeof v === 'string' || 'Untitled',
+  prompt: (v) => typeof v === 'string' || '',
+  message: (v) => typeof v === 'string' || '',
+  text: (v) => typeof v === 'string' || '',
+  created: (v) => Number.isFinite(v) || 0,
+  progress: (v) => Number.isFinite(v) || 0,
+  files: (v) => (Array.isArray(v) && v.every((name) => typeof name === 'string')) || [],
+  images: (v) => (Array.isArray(v) && v.every((name) => typeof name === 'string')) || [],
+  sounds: (v) => (Array.isArray(v) && v.every((name) => typeof name === 'string')) || [],
+  documents: (v) => (Array.isArray(v) && v.every((f) => typeof f?.id === 'string')) || [],
+  sources: (v) => (Array.isArray(v) && v.every((f) => typeof f?.text === 'string')) || [],
+}
+function mended(job) {
+  if (typeof job?.id !== 'string' || !modes.includes(job.mode) || !states.includes(job.status)) return
+  const fixed = { ...job }
+  for (const [name, check] of Object.entries(checks)) {
+    if (!(name in job)) continue
+    const verdict = check(job[name])
+    if (verdict !== true) fixed[name] = verdict
+  }
+  return fixed
+}
 export class Queue {
   constructor(root, notify = () => {}) {
     this.root = root
@@ -15,7 +40,7 @@ export class Queue {
       try {
         const jobs = JSON.parse(saved)
         if (!Array.isArray(jobs)) throw new Error('Invalid history')
-        this.jobs = jobs.filter((job) => typeof job?.id === 'string' && typeof job.mode === 'string')
+        this.jobs = jobs.map(mended).filter(Boolean)
         this.damaged = this.jobs.length < jobs.length
       } catch {
         this.damaged = true

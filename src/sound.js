@@ -1,22 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 
-export function useRecorder(onLevel) {
+export function useRecorder(onLevel, onLeave) {
   const live = useRef(null),
-    hear = useRef(onLevel)
+    opening = useRef(null),
+    hear = useRef(onLevel),
+    leave = useRef(onLeave)
   hear.current = onLevel
+  leave.current = onLeave
   const [on, set] = useState(false)
   async function start() {
-    if (live.current) return
+    if (live.current || opening.current) return
+    const token = (opening.current = {})
     let stream
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
     } catch {
+      if (opening.current === token) opening.current = null
       throw new Error(
         'Ultra cannot use the microphone. Allow it in your system’s privacy settings, then try again.',
       )
     }
+    if (opening.current !== token) {
+      for (const track of stream.getTracks()) track.stop()
+      return
+    }
+    opening.current = null
     const context = new AudioContext(),
       meter = context.createAnalyser(),
       samples = new Float32Array(1024),
@@ -40,21 +50,24 @@ export function useRecorder(onLevel) {
     set(true)
   }
   function stop() {
+    opening.current = null
     const session = live.current
     live.current = null
     set(false)
     if (!session) return Promise.resolve(null)
     cancelAnimationFrame(session.frame)
+    const finish = () => {
+      for (const track of session.stream.getTracks()) track.stop()
+      session.context.close()
+      return new Blob(session.chunks, { type: 'audio/webm' })
+    }
+    if (session.recorder.state === 'inactive') return Promise.resolve(finish())
     return new Promise((resolve) => {
-      session.recorder.onstop = () => {
-        for (const track of session.stream.getTracks()) track.stop()
-        session.context.close()
-        resolve(new Blob(session.chunks, { type: 'audio/webm' }))
-      }
+      session.recorder.onstop = () => resolve(finish())
       session.recorder.stop()
     })
   }
-  useEffect(() => () => void stop(), [])
+  useEffect(() => () => void stop().then((blob) => blob?.size && leave.current?.(blob)), [])
   return { on, start, stop }
 }
 export const bytesOf = async (blob) => new Uint8Array(await blob.arrayBuffer())

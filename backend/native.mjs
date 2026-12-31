@@ -16,7 +16,7 @@ import { exe, mac, machine } from './platform.mjs'
 export const vendor = fileURLToPath(new URL('../vendor/', import.meta.url))
 const children = new Set()
 export function stopAll() {
-  for (const c of children) terminate(c)
+  for (const c of children) if (c.exitCode === null && !c.signalCode) c.kill('SIGKILL')
 }
 export function terminate(child) {
   if (child.exitCode !== null || child.signalCode) return

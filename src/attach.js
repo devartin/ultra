@@ -89,7 +89,9 @@ export async function watching(file, hears) {
 }
 
 export const plain = (text) => text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*_#`>|]/g, '')
+globalThis.speechSynthesis?.getVoices()
 let current
+
 export function hush() {
   speechSynthesis.cancel()
   current?.()

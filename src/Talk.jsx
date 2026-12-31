@@ -89,14 +89,15 @@ export default function Talk({ ask, halt, job, close }) {
     const t = talk.current,
       sentence = plain(text).trim()
     if (!sentence) return
+    const turn = t.turn
     t.open++
     const done = () => {
+      if (turn !== t.turn) return
       t.open--
       if (t.alive && !t.open && t.over) listen()
     }
     if (voice) {
-      const turn = t.turn,
-        made = speak(sentence, voice)
+      const made = speak(sentence, voice)
       t.line = t.line.then(async () => {
         const url = await made
         if (turn !== t.turn || !t.alive) return url && URL.revokeObjectURL(url)
@@ -113,8 +114,8 @@ export default function Talk({ ask, halt, job, close }) {
       setTimeout(done, 700 + sentence.length * 45)
     }
     if (t.mute || !speechSynthesis.getVoices().length) return silent()
-    const speech = new SpeechSynthesisUtterance(sentence),
-      turn = t.turn
+    const speech = new SpeechSynthesisUtterance(sentence)
+
     let begun = false
     speech.onstart = () => {
       begun = true
@@ -159,13 +160,16 @@ export default function Talk({ ask, halt, job, close }) {
     if (job && active(job)) halt()
     listen()
   }
+  const acts = useRef({})
+  acts.current = { interrupt, close }
   useEffect(() => {
+    speechSynthesis.getVoices()
     listen()
     const keys = (e) => {
-      if (e.key === 'Escape') close()
+      if (e.key === 'Escape') acts.current.close()
       if (e.key === ' ') {
         e.preventDefault()
-        interrupt()
+        acts.current.interrupt()
       }
     }
     window.addEventListener('keydown', keys)

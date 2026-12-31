@@ -43,6 +43,7 @@ export const pages = [
 ]
 
 const kept = new Map()
+export const lastUsed = (name) => kept.get(name)
 export function useKept(name, given, fallback) {
   const [value, set] = useState(() =>
     given !== undefined ? given : kept.has(name) ? kept.get(name) : fallback,

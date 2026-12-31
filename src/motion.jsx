@@ -158,7 +158,9 @@ export function useFlow(text, live) {
   }, [flowing])
   if (settled || reduced()) return { text, settled: settled || !live }
 
-  const cut = shown >= text.length && !live ? text.length : text.slice(0, shown).search(/\s\S*$/) + 1
+  const word = text.slice(0, shown).search(/\s\S*$/) + 1
+  const cut = shown >= text.length && !live ? text.length : shown - word > 40 ? shown : word
+
   return { text: text.slice(0, cut), settled: false, flowing }
 }
 
@@ -445,14 +447,14 @@ export function Reveal({ src, alt, fresh }) {
 }
 
 const clock = (s) => Math.floor((s || 0) / 60) + ':' + String(Math.floor((s || 0) % 60)).padStart(2, '0')
-export function Player({ src, ref, plain, onTime }) {
+export function Player({ src, ref, plain, onTime, duration = 0 }) {
   const own = useRef(null),
     bars = useRef(null)
   const audio = ref || own
   const [peaks, setPeaks] = useState([]),
     [playing, setPlaying] = useState(false),
     [time, setTime] = useState(0),
-    [length, setLength] = useState(0)
+    [length, setLength] = useState(duration)
   useEffect(() => {
     let live = true
     if (plain)
@@ -483,21 +485,22 @@ export function Player({ src, ref, plain, onTime }) {
       live = false
     }
   }, [src])
+  const whole = () => (Number.isFinite(audio.current.duration) && audio.current.duration) || length || 1
   useEffect(() => {
     if (!playing) return
     let frame
     const step = () => {
       const a = audio.current
-      bars.current.style.setProperty('--played', a.currentTime / (a.duration || 1))
+      bars.current.style.setProperty('--played', a.currentTime / whole())
       frame = requestAnimationFrame(step)
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [playing])
+  }, [playing, length])
   const seek = (to) => {
     const a = audio.current
-    a.currentTime = Math.max(0, Math.min(a.duration || length, to))
-    bars.current.style.setProperty('--played', a.currentTime / (a.duration || 1))
+    a.currentTime = Math.max(0, Math.min(whole(), to))
+    bars.current.style.setProperty('--played', a.currentTime / whole())
     setTime(a.currentTime)
   }
   const point = (e) => {

@@ -256,7 +256,11 @@ if (full) {
     await page.getByLabel('Engine').selectOption('enlarge')
     await page.locator('input[type=file]').setInputFiles(join(place, 'small.png'))
     await button('Enlarge picture').click()
-    await page.locator('.canvas .preview').waitFor({ timeout: 600000 })
+    await page.waitForTimeout(600)
+    await idle(600000)
+    const [job] = await jobs()
+    if (job.preset !== 'enlarge' || job.status !== 'done') throw new Error(job.preset + ' ' + job.message)
+    await page.waitForTimeout(900)
     const size = await page.locator('.canvas .preview').evaluate((i) => i.decode().then(() => i.naturalWidth))
     if (size !== 256) throw new Error('Expected 256 pixels, got ' + size)
   })
@@ -277,12 +281,18 @@ if (full) {
     await page.getByLabel('Engine').selectOption('cutout')
     await page.locator('input[type=file]').setInputFiles(resolve('docs/examples/cube.png'))
     await button('Remove background').click()
+    await page.waitForTimeout(600)
+    await idle(600000)
+    if ((await jobs())[0].status !== 'done') throw new Error((await jobs())[0].message)
     await page.locator('.clear .preview').waitFor({ timeout: 120000 })
   })
   await step('3d', async () => {
     await go('3D')
     await page.locator('input[type=file]').setInputFiles(resolve('docs/examples/cube.png'))
     await button('Generate 3D model').click()
+    await page.waitForTimeout(600)
+    await idle(600000)
+    if ((await jobs())[0].status !== 'done') throw new Error((await jobs())[0].message)
     await page.locator('.meshbox').waitFor({ timeout: 600000 })
     await page.waitForTimeout(2500)
   })
@@ -389,10 +399,10 @@ if (models) {
     return JSON.stringify(best.replace(/\s+/g, ' '))
   })
   const omni = 'ggml-org/LFM3-Omni-2B-GGUF'
-  const attach = async (file, prompt) => {
+  const attach = async (file, prompt, model = omni + '/LFM3-Omni-2B-Q4_K_M.gguf') => {
     await button('New chat').click()
     await page.waitForTimeout(500)
-    await page.getByLabel('Chat model').selectOption(omni + '/LFM3-Omni-2B-Q4_K_M.gguf')
+    await page.getByLabel('Chat model').selectOption(model)
     await page.getByLabel('Add documents').setInputFiles(file)
     await page.locator('.clip').waitFor({ timeout: 60000 })
     if (prompt) await page.locator('.composer textarea').fill(prompt)
@@ -510,8 +520,36 @@ if (models) {
     return 'made in ' + job.took
   })
   if (memory > 12e9) {
+    await step('z-image picture', async () => {
+      await get({ id: 'zimage' })
+      await page.evaluate(async () => {
+        await window.ultra.call('generate', {
+          mode: 'image',
+          preset: 'sd',
+          model: 'leejet/Z-Image-Turbo-GGUF/z_image_turbo-Q4_K.gguf',
+          prompt: 'A red bicycle against a blue wall',
+          width: 256,
+          height: 256,
+          steps: 8,
+          guidance: 1,
+        })
+      })
+      await go('Image')
+      return 'made in ' + (await outcome()).took
+    })
+    await step('gemma 4 sees and hears', async () => {
+      await free('flux|z_image|Qwen3-4B')
+      await get({ id: 'gemma' })
+      await go('Chat')
+      const model = 'unsloth/gemma-4-E4B-it-GGUF/gemma-4-E4B-it-Q4_K_M.gguf'
+      const seen = await attach(resolve('docs/examples/cube.png'), 'What shape is this? One word.', model)
+      const heard = await attach(resolve('docs/examples/welcome.wav'), 'Write down what is said.', model)
+      if (!/cube|box|block/i.test(seen.text) || !/ultra|welcome|studio/i.test(heard.text))
+        throw new Error(seen.line + ' ' + heard.line)
+      return seen.line + ' ' + heard.line
+    })
     await step('wan 2.2 from a photo', async () => {
-      await free('flux|Qwen3-4B')
+      await free('gemma')
       await get({ id: 'wan22' })
       await go('Video')
       await page.waitForTimeout(500)

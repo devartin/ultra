@@ -39,6 +39,7 @@ import {
   finished,
   progressNote,
   useKept,
+  lastUsed,
   media,
   assistants,
   ownAssistants,
@@ -506,7 +507,11 @@ function Chat() {
     [maxTokens, limit] = useState(saved.maxTokens ?? 1024),
     [system, instruct] = useState(saved.system || ''),
     [think, ponder] = useState(saved.think || false),
-    [docs, setDocs] = useKept('chat.docs', opts.docs ?? (opts.fresh || opts.run ? [] : undefined), null),
+    [docs, setDocs] = useKept(
+      'chat.docs',
+      opts.docs ?? (opts.fresh || opts.run ? [] : opts.thread ? null : undefined),
+      null,
+    ),
     [pics, setPics] = useState([]),
     [reading, setReading] = useState(''),
     [assistant, cast] = useState(null),
@@ -527,6 +532,7 @@ function Chat() {
   const [literal, answerInWords] = useState(false),
     [revising, revise] = useState(null),
     [talking, converse] = useState(false)
+  const spoken = jobs.findLast((j) => j.mode === 'chat')
   const latest = jobs.at(-1),
     waiting = active(latest)
   useLayoutEffect(() => {
@@ -561,9 +567,9 @@ function Chat() {
       : pics.length
         ? 'What is in this picture?'
         : ''
-  const attached = docs ?? latest?.documents ?? []
+  const attached = docs ?? spoken?.documents ?? []
   const roles = [...assistants, ...own]
-  const role = roles.find((a) => a.id === (assistant ?? latest?.assistant ?? ''))
+  const role = roles.find((a) => a.id === (assistant ?? spoken?.assistant ?? ''))
   async function attach(files) {
     for (const file of files) {
       try {
@@ -593,7 +599,7 @@ function Chat() {
         setReading(file.name)
         const data = new Uint8Array(await file.arrayBuffer())
         const added = await call('addDocument', { name: file.name, data })
-        setDocs((list) => [...(list ?? latest?.documents ?? []), added].slice(0, 12))
+        setDocs((list) => [...(list ?? spoken?.documents ?? []), added].slice(0, 12))
       } catch (e) {
         flash(clean(e), true)
       } finally {
@@ -680,7 +686,7 @@ function Chat() {
     inspectTokens,
   }
   async function deliver(text = draft || defaults) {
-    if (!text.trim() || waiting || !models.length) return
+    if (!text.trim() || reading || waiting || !models.length) return
     stick.current = true
     const last = jobs.findLast((j) => j.text)
     if (text === draft && ['video', '3d', 'voice'].includes(plan.mode)) {
@@ -1024,7 +1030,7 @@ function Chat() {
               </div>
             )}
           </div>
-          <Dictate onText={(text) => set((draft ? draft.trimEnd() + ' ' : '') + text)} />
+          <Dictate onText={(text) => set((now) => (now ? now.trimEnd() + ' ' : '') + text)} />
           {waiting ? (
             <button
               className="send stop"
@@ -1299,7 +1305,7 @@ const sizes = {
   small: { Square: [512, 512], Tall: [512, 768], Wide: [768, 512] },
   large: { Square: [1024, 1024], Tall: [832, 1216], Wide: [1216, 832] },
 }
-function Create({ preset, prompt, type, setPreset }) {
+function Create({ preset, prompt, type, setPreset, painting, paint }) {
   const { page, opts, state, go, request, flash } = useApp()
   const [negative, setNegative] = useKept(preset + '.negative', undefined, ''),
     [chosen, setConfig] = useKept(preset + '.config', undefined, initial[preset] || {})
@@ -1378,6 +1384,7 @@ function Create({ preset, prompt, type, setPreset }) {
     (!external || !!remote) &&
     (custom ? !!workflow : !external || !!model || large)
   const [cast, setCast] = useState([])
+  const working = state.jobs.some((j) => j.status === 'running' && j.mode !== 'setup')
   useEffect(() => {
     if (!speech || !model) return
     let live = true
@@ -1388,7 +1395,7 @@ function Create({ preset, prompt, type, setPreset }) {
     return () => {
       live = false
     }
-  }, [model])
+  }, [model, working])
   const [style, setStyle] = useKept(preset + '.style', undefined, ''),
     [length, setLength] = useKept(preset + '.length', undefined, 'Short')
   const voices = song
@@ -1419,7 +1426,7 @@ function Create({ preset, prompt, type, setPreset }) {
   const config = !['sd', 'wan22'].includes(preset)
     ? held
     : by !== family?.id
-      ? made || initial[preset]
+      ? made || { ...initial[preset], width: shapes.Square[0], height: shapes.Square[1] }
       : carried && !family
         ? { ...held, width: shapes[carried][0], height: shapes[carried][1] }
         : held
@@ -1452,10 +1459,13 @@ function Create({ preset, prompt, type, setPreset }) {
     if (preset === 'sd') for (let n = 1; n < count; n++) await make(n)
   }
   async function make(n) {
-    const data =
-      input && (page !== 'video' || preset !== 'wan22' || family?.photo)
-        ? await readInput(input, isVoice, speech)
-        : null
+    let data = null
+    try {
+      if (input && (attach || clones || family?.photo)) data = await readInput(input, isVoice, speech)
+    } catch {
+      flash('That recording could not be opened. Try a WAV, MP3, M4A or FLAC file.', true)
+      return
+    }
     return request('generate', {
       mode: page,
       preset,
@@ -1475,8 +1485,7 @@ function Create({ preset, prompt, type, setPreset }) {
     })
   }
 
-  const [painting, paint] = useState(null),
-    [strokes, setStrokes] = useState(0),
+  const [strokes, setStrokes] = useState(0),
     [polishing, setPolishing] = useState(false),
     [plainer, setPlainer] = useState('')
   const easel = useRef(null)
@@ -1623,6 +1632,7 @@ function Create({ preset, prompt, type, setPreset }) {
                 autoFocus
                 aria-label={song ? 'Lyrics' : isVoice ? 'Script' : 'Prompt'}
                 value={prompt}
+                readOnly={polishing}
                 maxLength={zonos ? 1000 : 16000}
                 onChange={(e) => type(e.target.value)}
                 onKeyDown={(e) => {
@@ -1959,23 +1969,36 @@ export default function Studio() {
   const words = useKept(page + '.prompt', opts.initial, ''),
     lyrics = useKept(page + '.lyrics', undefined, '')
   const choices = presets[page]
-  const [preset, setPreset] = useKept(
-    page + '.engine',
-    opts.preset || (opts.model && page === 'image' ? 'sd' : undefined),
+  const usual =
     page === 'voice' && state.zonos.ready
       ? 'zonos'
       : page === 'voice' && reader(state.library)
         ? 'speech'
         : page === 'video' && makers(state.library, 'video').length
           ? 'wan22'
-          : choices?.[0][0],
+          : choices?.[0][0]
+  const special = ['cutout', 'enlarge', 'song', 'custom', 'video', '4d']
+  const [preset, setPreset] = useKept(
+    page + '.engine',
+    opts.preset ||
+      (opts.model && page === 'image' ? 'sd' : undefined) ||
+      (opts.run && !opts.input && special.includes(lastUsed(page + '.engine')) ? usual : undefined),
+    usual,
   )
+  const [painting, paint] = useState(null)
   if (page === 'chat') return <Chat />
   const [prompt, type] = preset === 'song' ? lyrics : words
   return (
     <>
       <Header title={studio(page)[1]}>
-        <select aria-label="Engine" value={preset} onChange={(e) => setPreset(e.target.value)}>
+        <select
+          aria-label="Engine"
+          value={preset}
+          onChange={(e) => {
+            paint(null)
+            setPreset(e.target.value)
+          }}
+        >
           {choices.map(([id, title]) => (
             <option key={id} value={id}>
               {title}
@@ -1986,7 +2009,15 @@ export default function Studio() {
       {preset === '4d' ? (
         <FourD />
       ) : (
-        <Create key={preset} preset={preset} prompt={prompt} type={type} setPreset={setPreset} />
+        <Create
+          key={preset}
+          preset={preset}
+          prompt={prompt}
+          type={type}
+          setPreset={setPreset}
+          painting={painting}
+          paint={paint}
+        />
       )}
     </>
   )

@@ -149,12 +149,20 @@ function Home() {
   const recent = useMemo(() => creations(state.jobs).slice(0, 10), [state.jobs])
   const [starting] = useState(() => !state.library.length)
   const fresh = starting && !recent.length
-  const pinned = useRef(false)
+  const pinned = useRef(false),
+    led = useRef(false)
+
   const plan = useMemo(() => route(text), [text])
   useEffect(() => {
     if (!text) pinned.current = false
-    else if (!pinned.current && plan.mode !== mode && (plan.mode !== 'chat' || text.length > 12))
+    else if (
+      !pinned.current &&
+      plan.mode !== mode &&
+      (plan.mode !== 'chat' || (led.current && text.length > 12))
+    ) {
+      led.current = plan.mode !== 'chat'
       pick(plan.mode)
+    }
   }, [plan.mode, !text, text.length > 12])
   useEffect(() => {
     const chat = state.library.find(isChat)
@@ -163,6 +171,7 @@ function Home() {
   }, [mode])
   const choice = (id) => {
     pinned.current = !!text
+    led.current = false
     pick(id)
   }
   const pick = (id) => {
@@ -409,7 +418,7 @@ function App() {
     setToast({ message, error })
     timer.current = setTimeout(dismiss, error ? 8000 : 3500)
   }
-  const close = () => morph(() => setDialog(null))
+  const close = () => morph(() => setDialog((now) => (now === dialog ? null : now)))
   const dismiss = () => {
     setToast((t) => t && { ...t, leaving: true })
     leaving.current = setTimeout(() => setToast(null), 220)
@@ -525,6 +534,7 @@ function App() {
 
   const showJob = (j, from) => {
     if (j.mode === 'chat') return go('chat', { thread: j.thread, model: j.model })
+    if (j.mode === 'listen') return go('listen', { job: j.id })
     const thumb = from?.querySelector('.thumb')
     if (thumb) thumb.style.viewTransitionName = 'piece'
     morph(() => {

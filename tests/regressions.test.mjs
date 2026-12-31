@@ -88,6 +88,11 @@ test('one bad entry does not cost the whole history, and documents survive it', 
     ['a'],
   )
   assert.ok((await readdir(dir)).some((name) => name.startsWith('history-damaged-')))
+  const odd = { id: 'b', mode: 'image', status: 'done', files: null, title: null, prompt: 5, progress: null }
+  await writeFile(join(dir, 'history.json'), JSON.stringify([odd, { ...odd, mode: 'hologram' }]))
+  const [saved, ...rest] = new Queue(dir).jobs
+  assert.deepEqual([saved.title, saved.prompt, saved.files, saved.progress], ['Untitled', '', [], 0])
+  assert.equal(rest.length, 0)
   const other = await folder(t)
   await mkdir(join(other, 'documents'))
   const old = join(other, 'documents', 'a'.repeat(8) + '-0000-0000-0000-000000000000.json')

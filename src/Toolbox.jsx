@@ -203,7 +203,7 @@ export function Server() {
     [shown, show] = useState(false),
     [tab, setTab] = useState('Terminal')
   const on = state.api
-  const model = on?.model || choice || ''
+  const model = on?.model || (models.includes(choice) ? choice : models[0]) || ''
   const address = 'http://127.0.0.1:' + state.settings.api + '/v1',
     secret = state.settings.apiKey || '',
     name = model.split('/').at(-1)

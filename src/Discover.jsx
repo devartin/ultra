@@ -3,7 +3,7 @@ import { isSong } from '../backend/catalog.mjs'
 import { machine } from './system'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, Download, ExternalLink, Lock, Search } from 'lucide-react'
-import { IconBtn, Memory, useApp, call, clean, active, bytes } from './shared'
+import { IconBtn, Memory, studio, useApp, call, clean, active, bytes } from './shared'
 import {
   tasks,
   taskFor,
@@ -403,7 +403,7 @@ export default function Discover() {
       <div className="row apart">
         <span className="sub">
           {chosen.studio
-            ? 'Downloads open directly in the ' + (chosen.studio === 'chat' ? 'Chat' : 'Image') + ' studio.'
+            ? 'Downloads open directly in the ' + studio(chosen.studio)[1] + ' studio.'
             : 'These download to your models folder for the workflow engine or other apps. For one-click studios, see Recommended.'}
         </span>
         {hidden > 0 && (

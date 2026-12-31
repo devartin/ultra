@@ -80,7 +80,13 @@ function Transcript({ job }) {
             onTimeUpdate={(e) => setTime(e.target.currentTime)}
           />
         ) : (
-          <Player ref={player} src={media(job, source)} plain={job.duration > 900} onTime={setTime} />
+          <Player
+            ref={player}
+            src={media(job, source)}
+            plain={job.duration > 900}
+            duration={job.duration}
+            onTime={setTime}
+          />
         )}
       </div>
       <div className="lines selectable">
@@ -139,7 +145,7 @@ function Transcript({ job }) {
 
 export default function Listen() {
   const { state, request, flash, opts } = useApp()
-  const [chosen, choose] = useState(''),
+  const [chosen, choose] = useState(opts.job || ''),
     [language, speak] = useState(''),
     [seconds, tick] = useState(0)
   const bars = useRef(null),
@@ -153,7 +159,7 @@ export default function Listen() {
     levels.current = [...levels.current.slice(1), loudness(level)]
     bars.current?.childNodes.forEach((bar, i) => (bar.style.scale = '1 ' + Math.max(0.04, levels.current[i])))
     tick(Math.floor((now - began.current) / 1000))
-  })
+  }, keep)
   const past = state.jobs
     .filter((j) => j.mode === 'listen' && (active(j) || j.status === 'done'))
     .slice(0, 30)
@@ -169,16 +175,19 @@ export default function Listen() {
     })
     if (id) choose(id)
   }
+  async function keep(blob) {
+    const at = new Date().toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    return submit({ name: 'Recording ' + at.replace(/[:/\\]/g, '.') + '.webm' }, await bytesOf(blob))
+  }
   async function record() {
     if (recorder.on) {
       const blob = await recorder.stop()
-      const at = new Date().toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      })
-      return submit({ name: 'Recording ' + at.replace(/[:/\\]/g, '.') + '.webm' }, await bytesOf(blob))
+      return blob && keep(blob)
     }
     try {
       began.current = performance.now()
