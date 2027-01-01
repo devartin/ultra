@@ -302,6 +302,8 @@ test('everyday sentences do not start the wrong tool', () => {
     'Can you make it shorter?',
     'Please write a poem about 3 + 4 friends',
     'Is it going to rain tomorrow?',
+    'Why did they do that?',
+    'What does it mean when they say that?',
     'What should I cook tonight with 2 eggs?',
     'Translate "good morning" into French',
   ]
@@ -321,6 +323,8 @@ test('everyday sentences do not start the wrong tool', () => {
     'Who was Marie Curie?',
     'When did the Sydney Opera House open?',
     'How tall is Mount Everest?',
+    'Who designed the Sydney Opera House, and when did it open?',
+    'Who was Ada Lovelace and what was she known for?',
     'How many people lived in Rome between 1900 and 1950?',
   ]
   for (const words of facts) assert.equal(firstTool(words, kit), 'look_up', words)

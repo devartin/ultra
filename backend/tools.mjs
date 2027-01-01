@@ -176,7 +176,10 @@ const asksFact =
   /\?\s*$|^(?:who|what|when|where|which|why|how (?:many|much|old|long|far|tall|big|did|does)|is|are|was|were|did|does|tell me about)\b/i
 const personal = /\b(?:my|me|mine|i|i'm|i’m|we|us|our|you|your)\b/i
 const vague =
-  /\b(?:this|that|these|those|it|its|it's|one|ones|them|they|he|she|his|her|above|previous|other|today|tonight|tomorrow|yesterday|now|weather|good|better|best|nice|ideas?|tips?|should|could|recommend|suggest|rhymes?|synonyms?|spell|translate|in (?:french|spanish|german|italian|english|japanese|chinese))\b/i
+  /\b(?:today|tonight|tomorrow|yesterday|now|weather|good|better|best|nice|ideas?|tips?|should|could|recommend|suggest|rhymes?|synonyms?|spell|translate|in (?:french|spanish|german|italian|english|japanese|chinese))\b/i
+const pointing =
+  /\b(?:this|that|these|those|it|its|it's|one|ones|them|they|he|she|his|her|above|previous|other)\b/i
+const naming = /(?<=[\p{L}\p{N},]\s)\p{Lu}[\p{L}\p{N}]+/u
 const sums = [
   /^[\s\d.,+\-*/×÷x^()=%£$€]*\d\s*[+\-*/×÷x^]\s*\d[\s\d.,+\-*/×÷x^()=%£$€]*\??$/i,
   /^(?:what(?:'s|’s| is| are| do| does)?|calculate|compute|work out|how much is|solve|evaluate|multiply|divide|add|subtract)\b.*\d\s*(?:[+*/×÷^x]|\s[-–]\s)\s*\d/i,
@@ -215,6 +218,7 @@ export function firstTool(prompt, kit, files = {}) {
     asksFact.test(words) &&
     !personal.test(words) &&
     !vague.test(words) &&
+    !(pointing.test(words) && !naming.test(words)) &&
     !composing.test(words) &&
     !Object.keys(files).length
   return kit.look_up && fact ? 'look_up' : undefined

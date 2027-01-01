@@ -179,7 +179,7 @@ jobs:
           pkill -x Ultra || true
           sleep 2
           rm -rf /Applications/Ultra.app move.mjs
-          hdiutil detach -force /tmp/ultra
+          hdiutil detach -force /tmp/ultra || true
       - name: Install with one line and test on Mac
         if: runner.os == 'macOS'
         run: |
