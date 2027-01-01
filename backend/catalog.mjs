@@ -183,6 +183,14 @@ export const reader = (library) => {
 }
 
 const drafter = /(?:^|[-_./])(?:mtp|dflash\d?|dspark|eagle3|draft)(?=[-_.])/i
+const drafts = ['mtp', 'eagle3', 'dflash2', 'dspark', 'dflash']
+export const draftKind = (path) => {
+  const name = path.split(/[\\/]/).at(-1)
+  return (
+    'draft-' +
+    (drafts.find((kind) => new RegExp('(?:^|[-_.])' + kind + '(?=[-_.])', 'i').test(name)) || 'simple')
+  )
+}
 export const quickener = (files, main) =>
   files
     .filter(

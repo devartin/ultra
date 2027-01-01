@@ -18,7 +18,7 @@ import {
   visit,
 } from '../backend/tools.mjs'
 import { bestChat, packKey, painting, starter } from '../backend/auto.mjs'
-import { isChat, isImage, packs, partsOfSplit, quickener } from '../backend/catalog.mjs'
+import { draftKind, isChat, isImage, packs, partsOfSplit, quickener } from '../backend/catalog.mjs'
 import { Queue } from '../backend/queue.mjs'
 import { unlessStopped } from '../backend/signals.mjs'
 import { borrow, neighbours, places } from '../backend/neighbours.mjs'
@@ -510,4 +510,15 @@ test('clearing a finished download does not fail what waited for it', async (t) 
   release({})
   await new Promise((done) => setTimeout(done, 40))
   assert.equal(queue.jobs.find((j) => j.id === id).status, 'done')
+})
+
+test('each kind of speed file gets its own setting', () => {
+  const kinds = {
+    '/models/a/mtp-gemma-4-E4B-it.gguf': 'draft-mtp',
+    'C:\\models\\a\\Qwen3-4B-eagle3.gguf': 'draft-eagle3',
+    '/models/a/Qwen3-4B-DFlash-Q8_0.gguf': 'draft-dflash',
+    '/models/a/Qwen3-4B-DFlash2.gguf': 'draft-dflash2',
+    '/models/mtp-tests/Qwen3-4B-draft-Q8_0.gguf': 'draft-simple',
+  }
+  for (const [path, kind] of Object.entries(kinds)) assert.equal(draftKind(path), kind, path)
 })

@@ -8,7 +8,7 @@ import { copyFile, link, mkdir, rm, stat, unlink, writeFile } from 'node:fs/prom
 import { fileURLToPath } from 'node:url'
 import { join, extname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { key, fileFor, packs, isChat, isImage, eyes, senses } from './catalog.mjs'
+import { draftKind, key, fileFor, packs, isChat, isImage, eyes, senses } from './catalog.mjs'
 import { familyOf, framesFor, lacking, partsOf } from './recipes.mjs'
 import { joinSound, split } from './sound.mjs'
 import { exe, mac, machine } from './platform.mjs'
@@ -200,7 +200,7 @@ async function llama(file, { projector, port, token, cors, whole, draft }, signa
       ...['--host', '127.0.0.1', '--port', String(port), '--offline', '--no-webui'],
       ...['--alias', cors ? file.path.split('/').at(-1) : 'ultra', '--no-warmup'],
       ...(projector ? ['--mmproj', projector.absolutePath] : []),
-      ...(draft ? ['--model-draft', draft] : []),
+      ...(draft ? ['--model-draft', draft, '--spec-type', draftKind(draft)] : []),
       ...(cors ? ['--cors-origins', cors] : ['--sleep-idle-seconds', '900']),
     ],
     { env: { ...process.env, LLAMA_API_KEY: token } },
