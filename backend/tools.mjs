@@ -50,7 +50,7 @@ async function wiki(language, params, signal) {
   return (await response.json()).query || {}
 }
 export async function lookUp({ query }, { signal, prompt }) {
-  const words = String(query || '').slice(0, 200)
+  const words = String(query || prompt || '').slice(0, 200)
   if (!words.trim()) throw new Error('Nothing to look up.')
   const language = languageOf(String(prompt || '') + ' ' + words)
   const { search = [] } = await wiki(language, { list: 'search', srsearch: words, srlimit: 3 }, signal)
@@ -358,13 +358,46 @@ export function daysApart({ from, to }, now = new Date()) {
     past: days < 0,
   }
 }
-const asked = (given) => ({
-  measure: choices.every,
-  how: 'total',
-  only: choices.all,
-  split: choices.whole,
-  ...given,
-})
+const everyday =
+  /^(?:may|march|will|all|any|no|none|yes|other|others|total|new|general|how|what|much|is|in|on)$/
+const spoken = (prompt, names) => {
+  const words = ' ' + prompt.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' '
+  const found = names.filter((name) => {
+    const plain = name
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+    if (everyday.test(plain)) return prompt.lastIndexOf(name) > 0
+    return plain.length > 1 && (words.includes(' ' + plain + ' ') || words.includes(' ' + plain + 's '))
+  })
+  return found.filter(
+    (name) => !found.some((other) => other !== name && other.toLowerCase().includes(name.toLowerCase())),
+  )
+}
+export function wantedFrom(prompt, { numbers, values }, given) {
+  const wanted = {
+    measure: choices.every,
+    how: 'total',
+    only: choices.all,
+    split: choices.whole,
+    ...given,
+  }
+  const named = spoken(prompt, [...values.keys()])
+  const columns = spoken(prompt, numbers)
+  if (named.length === 1) wanted.only = named[0]
+  else if (named.length > 1 && !named.includes(wanted.only)) {
+    wanted.only = choices.all
+    wanted.split = values.get(named[0])
+  }
+  if (columns.length === 1) wanted.measure = columns[0]
+  if (/\b(?:average|mean)\b/i.test(prompt)) wanted.how = 'average'
+  else if (
+    /\b(?:total|altogether|add(?:ed)? up|sum)\b/i.test(prompt) &&
+    !['total', 'count'].includes(wanted.how)
+  )
+    wanted.how = 'total'
+  return wanted
+}
 export function kitFor({ compute, web, links = [], files = {}, paint, prompt = '' }) {
   const kit = {}
   if (asksDays(prompt))
@@ -467,9 +500,9 @@ export function kitFor({ compute, web, links = [], files = {}, paint, prompt = '
         },
       },
       doing: 'Working it out…',
-      show: (wanted) => askTable(rows, asked(wanted)).about,
+      show: (wanted) => askTable(rows, wantedFrom(prompt, shape, wanted)).about,
       async run(wanted) {
-        const { about, value, more } = askTable(rows, asked(wanted))
+        const { about, value, more } = askTable(rows, wantedFrom(prompt, shape, wanted))
         return {
           text:
             'Exact result from ' +
@@ -492,6 +525,8 @@ export function kitFor({ compute, web, links = [], files = {}, paint, prompt = '
         { query: { type: 'string', description: 'A short search, such as a name or topic' } },
       ),
       doing: 'Looking it up…',
+      fallback: { query: prompt.slice(0, 200) },
+
       show: ({ query }) => String(query || ''),
       run: lookUp,
     }
@@ -501,6 +536,8 @@ export function kitFor({ compute, web, links = [], files = {}, paint, prompt = '
         url: { type: 'string' },
       }),
       doing: 'Reading the page…',
+      fallback: { url: links.at(-1) },
+
       show: ({ url }) => String(url || ''),
       run: readPage,
     }

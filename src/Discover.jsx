@@ -45,6 +45,7 @@ function Get({ repo, item, primary }) {
         className="btn action"
         onClick={() =>
           go(kind, {
+            fresh: kind === 'chat',
             model: repo + '/' + item.path,
             preset: { video: 'wan22', voice: isSong(repo + '/' + item.path) ? 'song' : 'speech' }[kind],
           })

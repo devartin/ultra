@@ -16,6 +16,7 @@ import {
   publicAddress,
   readPage,
   visit,
+  wantedFrom,
 } from '../backend/tools.mjs'
 import { bestChat, packKey, painting, starter } from '../backend/auto.mjs'
 import { draftKind, isChat, isImage, packs, partsOfSplit, quickener } from '../backend/catalog.mjs'
@@ -521,4 +522,25 @@ test('each kind of speed file gets its own setting', () => {
     '/models/mtp-tests/Qwen3-4B-draft-Q8_0.gguf': 'draft-simple',
   }
   for (const [path, kind] of Object.entries(kinds)) assert.equal(draftKind(path), kind, path)
+})
+
+test('names in the question beat a wrong choice by the model', () => {
+  const rows = readTable('shop,month,amount,fee\nBoots,May,3,1\nTesco,May,4,1\nTesco Express,June,9,1')
+  const shape = shapeOf(rows)
+  const ask = (prompt, given) => askTable(rows, wantedFrom(prompt, shape, given)).value
+  const all = { only: 'all rows', measure: 'amount', how: 'total', split: 'one answer' }
+  assert.equal(ask('What is the total amount spent at Boots?', all), '3')
+  assert.equal(ask('How much was spent at boots?', { ...all, measure: 'every number column' }), '4')
+  assert.equal(ask('What is the total at Tesco Express?', { ...all, only: 'Tesco' }), '9')
+  assert.equal(ask('What is the average fee?', all), '1')
+  assert.equal(ask('What is the total amount?', { ...all, how: 'highest' }), '16')
+  assert.equal(ask('Compare the amount for Boots and Tesco', all), 'Tesco Express: 9\nTesco: 4\nBoots: 3')
+  assert.equal(ask('What is the total amount?', undefined), '16')
+  assert.equal(ask('May I know the total amount?', all), '16')
+  assert.equal(ask('What was the total amount in May?', all), '7')
+})
+test('a garbled search still searches for the question', () => {
+  const kit = kitFor({ web: true, links: ['https://a.org/x'], prompt: 'Who was Ada Lovelace?' })
+  assert.deepEqual(kit.look_up.fallback, { query: 'Who was Ada Lovelace?' })
+  assert.deepEqual(kit.read_page.fallback, { url: 'https://a.org/x' })
 })

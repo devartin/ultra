@@ -185,8 +185,19 @@ await step('chat', async () => {
   await page.locator('.best').getByRole('button', { name: 'Open' }).click()
   await page.locator('.composer textarea').fill('What is the capital of France? One word.')
   await page.keyboard.press('Enter')
-  await page.getByLabel('Regenerate answer').waitFor({ timeout: 120000 })
+  for (let i = 0; i < 600; i++) {
+    const [job] = await jobs()
+    if (
+      /capital of France\? One word/.test(job.prompt) &&
+      job.status !== 'queued' &&
+      job.status !== 'running'
+    )
+      break
+    await page.waitForTimeout(200)
+  }
   await page.waitForTimeout(900)
+  if ((await page.locator('.bubble').count()) !== 1)
+    throw new Error('Opening a model did not start a new chat')
   await page.getByLabel('Copy answer').last().click()
   const flat = (text) => text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   const shown = flat(await page.locator('.prose').last().innerText())

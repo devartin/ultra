@@ -195,6 +195,7 @@ jobs:
           name: screens-${{ matrix.name }}
           path: output/smoke/*.png
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: ultra-${{ matrix.name }}
           path: |
@@ -206,7 +207,7 @@ jobs:
           if-no-files-found: error
   older-macs:
     needs: package
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
     strategy:
       fail-fast: false
       matrix:

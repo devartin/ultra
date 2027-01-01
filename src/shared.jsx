@@ -156,6 +156,7 @@ export const packList = (s) =>
   ].map((p) => ({ ...p, ready: p.ready ?? installed(s.library, p) }))
 
 export const launchOptions = (p) => ({
+  fresh: p.mode === 'chat',
   preset: ['minimax', 'pan2', 'zonos', 'enlarge', 'wan22', 'song'].includes(p.id)
     ? p.id
     : p.id === 'kokoro'

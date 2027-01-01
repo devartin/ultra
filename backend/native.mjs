@@ -558,8 +558,8 @@ export async function chat({
         try {
           call.given = JSON.parse(call.input || '{}') || {}
         } catch {
-          call.given = {}
-          call.cut = true
+          call.given = kit[call.name]?.fallback || {}
+          call.cut = !kit[call.name]?.fallback
         }
       extra.push({
         role: 'assistant',
