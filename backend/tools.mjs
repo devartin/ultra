@@ -398,6 +398,17 @@ export function wantedFrom(prompt, { numbers, values }, given) {
     wanted.how = 'total'
   return wanted
 }
+const exact = ['run_code', 'ask_table', 'count_days']
+export function withResult(text, steps) {
+  const step = steps.findLast((s) => exact.includes(s.tool) && s.state === 'done')
+  const shown = String(step?.output || '').trim()
+  if (!/^-?\d+(?:\.\d+)?(?: days?)?$/.test(shown)) return text
+  const result = Math.abs(parseFloat(shown))
+  const said = (text.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => Number(n.replaceAll(',', '')))
+  const near = (n) => Math.abs(n - result) <= Math.max(result * 0.006, 0.006)
+  const weeks = step.tool === 'count_days' && said.some((n) => Math.floor(result / 7) === n)
+  return said.some(near) || weeks ? text : text.trimEnd() + '\n\n**Exact result: ' + shown + '**'
+}
 export function kitFor({ compute, web, links = [], files = {}, paint, prompt = '' }) {
   const kit = {}
   if (asksDays(prompt))

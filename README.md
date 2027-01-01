@@ -27,7 +27,7 @@ No account, no subscription, and nothing you type leaves your machine.
 [<img src="docs/media/get-windows.webp" width="232" alt="Download for Windows">](https://github.com/devartin/ultra/releases/latest/download/Ultra-windows.exe)&nbsp;
 [<img src="docs/media/get-linux.webp" width="232" alt="Download for Linux">](https://github.com/devartin/ultra/releases/latest/download/Ultra-linux.deb)
 
-macOS 14 or later with Apple silicon &nbsp;&nbsp; Windows 10 or 11, 64-bit &nbsp;&nbsp; Ubuntu 24.04 or similar, 64-bit
+macOS 15 or later with Apple silicon &nbsp;&nbsp; Windows 10 or 11, 64-bit &nbsp;&nbsp; Ubuntu 24.04 or similar, 64-bit
 
 </div>
 

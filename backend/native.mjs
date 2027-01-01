@@ -853,6 +853,7 @@ function restVoice(server) {
   server.timer = setTimeout(stopSpeaking, idle)
   server.timer.unref()
 }
+const silent = /finalize TTS output/i
 export async function say({
   file,
   library,
@@ -875,22 +876,33 @@ export async function say({
         message: song ? 'Composing and singing…' : 'Speaking…',
         ...(parts.length > 1 ? { progress: i / parts.length } : {}),
       })
-      const response = await post(server.origin + '/tts', {
-        token: server.token,
-        signal,
-        body: {
-          input: part,
-          seed: seed ?? -1,
-          ...(voice && !reference && !song ? { voice } : {}),
-          ...(song && limit ? { n_predict: limit } : {}),
-          ...(speed && speed !== 1 ? { speed } : {}),
-          ...(reference ? { speaker_ref_b64: reference.toString('base64') } : {}),
-        },
-      })
-      if (!response.ok) {
-        const problem = await response.json().catch(() => ({}))
-        throw new Error(problem.error?.message || 'This voice model could not speak that text.')
+      const sing = (turn) =>
+        post(server.origin + '/tts', {
+          token: server.token,
+          signal,
+          body: {
+            input: part,
+            seed: seed >= 0 ? (seed + turn * 7919) % 2147483647 : -1,
+            ...(voice && !reference && !song ? { voice } : {}),
+            ...(song && limit ? { n_predict: limit } : {}),
+            ...(speed && speed !== 1 ? { speed } : {}),
+            ...(reference ? { speaker_ref_b64: reference.toString('base64') } : {}),
+          },
+        })
+      let response, problem
+      for (let turn = 0; turn < 4; turn++) {
+        response = await sing(turn)
+        if (response.ok) break
+        problem = (await response.json().catch(() => ({}))).error?.message || ''
+        if (!silent.test(problem)) break
+        onProgress({ message: song ? 'That try was silent. Singing it again…' : 'Trying that again…' })
       }
+      if (!response.ok)
+        throw new Error(
+          silent.test(problem)
+            ? 'The model ended before making a sound. Try again, or write a few more lines.'
+            : problem || 'This voice model could not speak that text.',
+        )
       sounds.push(Buffer.from(await response.arrayBuffer()))
     }
     return joinSound(sounds)

@@ -50,6 +50,6 @@ npm run dist
 | Windows | An installer and a portable ZIP     |
 | Linux   | A `.deb` and an AppImage            |
 
-Each system builds its own installer. [The build workflow](../.github/workflows/build.yml) does this for all three, installs the result with the same one-line command people use, checks that Ultra opens, and runs the full smoke test. It repeats that on macOS 14 and 15.
+Each system builds its own installer. [The build workflow](../.github/workflows/build.yml) does this for all three, installs the result with the same one-line command people use, checks that Ultra opens, and runs the full smoke test. It repeats that on macOS 15.
 
 The Mac app has an ad hoc signature, and the Windows installer is unsigned. Public distribution without a warning needs paid certificates from Apple and a Windows certificate authority.

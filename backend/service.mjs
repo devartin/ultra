@@ -2,7 +2,7 @@ import { constants } from 'node:fs'
 import { totalmem } from 'node:os'
 import { bestChat, packKey, painters, painting } from './auto.mjs'
 import { looks, withLook } from './looks.mjs'
-import { asksPicture, firstTool, kitFor, linksIn } from './tools.mjs'
+import { asksPicture, firstTool, kitFor, linksIn, withResult } from './tools.mjs'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import { statfs, writeFile, readFile, lstat, cp, mkdir, readdir, rename, rm } from 'node:fs/promises'
@@ -794,7 +794,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
           year: 'numeric',
         })
         args.system = ['Today is ' + today + '.', args.system].filter(Boolean).join('\n\n')
-        const text = await chat({
+        const answer = await chat({
           ...args,
           messages,
           insights,
@@ -806,6 +806,7 @@ export function createService(root, notify, { compute, memory: memorySize = tota
           onCall,
           first,
         })
+        const text = withResult(answer, steps)
         if (painter && useful && !wanted.length && asksPicture(prompt)) {
           ctx.onProgress({ message: 'Picturing it…' })
           const words = await describe(

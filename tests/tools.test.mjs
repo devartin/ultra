@@ -17,6 +17,7 @@ import {
   readPage,
   visit,
   wantedFrom,
+  withResult,
 } from '../backend/tools.mjs'
 import { bestChat, packKey, painting, starter } from '../backend/auto.mjs'
 import { draftKind, isChat, isImage, packs, partsOfSplit, quickener } from '../backend/catalog.mjs'
@@ -543,4 +544,21 @@ test('a garbled search still searches for the question', () => {
   const kit = kitFor({ web: true, links: ['https://a.org/x'], prompt: 'Who was Ada Lovelace?' })
   assert.deepEqual(kit.look_up.fallback, { query: 'Who was Ada Lovelace?' })
   assert.deepEqual(kit.read_page.fallback, { url: 'https://a.org/x' })
+})
+
+test('an exact result always reaches the answer', () => {
+  const steps = (output, tool = 'run_code') => [{ tool, state: 'done', output }]
+  assert.equal(
+    withResult('The capital of France is Paris.', steps('410.3')),
+    'The capital of France is Paris.\n\n**Exact result: 410.3**',
+  )
+  for (const [text, output, tool] of [
+    ['The result is 410.3.', '410.3'],
+    ['You will have about $13,259.80.', '13259.7956365'],
+    ['There are 14 weeks between them.', '98 days', 'count_days'],
+    ['Boots: 3, Tesco: 4', 'Boots: 3\nTesco: 4', 'ask_table'],
+  ])
+    assert.equal(withResult(text, steps(output, tool)), text)
+  assert.equal(withResult('Hello', []), 'Hello')
+  assert.equal(withResult('Hello', [{ tool: 'run_code', state: 'failed', output: '3' }]), 'Hello')
 })
